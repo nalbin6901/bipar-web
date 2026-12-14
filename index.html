@@ -1,0 +1,933 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bipar pacotes</title>
+<script>
+// No APK: todo dado salvo também vai na hora para a memória do Android (não se perde se o celular fechar o app)
+(() => {
+  const G = window.Guarda; if (!G) return;
+  const S = Storage.prototype, set = S.setItem, rem = S.removeItem, clr = S.clear;
+  try {
+    const chaves = JSON.parse(G.chaves());
+    if (!chaves.length) for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); G.guardar(k, localStorage.getItem(k)); } // 1ª vez: copia o que já existia
+    else { clr.call(localStorage); chaves.forEach(k => { const v = G.pegar(k); if (v != null) set.call(localStorage, k, v); }); }
+  } catch (e) {}
+  S.setItem = function (k, v) { set.call(this, k, v); if (this === localStorage) try { G.guardar(String(k), String(v)); } catch (e) {} };
+  S.removeItem = function (k) { rem.call(this, k); if (this === localStorage) try { G.apagar(String(k)); } catch (e) {} };
+})();
+</script>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#ee4d2d">
+<link rel="apple-touch-icon" href="icone-192.png">
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+  :root{--laranja:#ee4d2d;--laranja2:#ff7337;--verde:#13843c;--vermelho:#c62828;--roxo:#5b2d90;--ambar:#b26a00;--fundo:#f3f4f7;--texto:#1d1f24;--suave:#6b7280;--borda:#e3e5ea}
+  *{-webkit-tap-highlight-color:transparent}
+  body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;margin:0;background:var(--fundo);color:var(--texto)}
+  .topo{background:linear-gradient(135deg,var(--laranja),var(--laranja2));color:#fff;padding:14px 16px 46px;display:flex;align-items:center;gap:10px}
+  .topo h1{font-size:20px;margin:0;font-weight:800;letter-spacing:.2px}
+  .topo .logo{width:34px;height:34px;border-radius:10px;background:rgba(255,255,255,.22);display:flex;align-items:center;justify-content:center;font-size:20px}
+  .conteudo{padding:0 12px 24px;margin-top:-34px}
+  .box{background:#fff;border-radius:18px;padding:16px;margin-bottom:12px;box-shadow:0 2px 10px rgba(20,24,40,.07)}
+  .titulo{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:800;margin:0 0 10px}
+  .titulo small{font-weight:500;color:var(--suave);font-size:13px}
+  .dica{font-size:13px;color:var(--suave);margin-top:6px;line-height:1.35}
+  button,input{font-size:17px;padding:13px 14px;border-radius:12px;border:1.5px solid var(--borda);box-sizing:border-box;font-family:inherit;color:var(--texto)}
+  button{background:#fff;font-weight:600;transition:transform .08s}
+  button:active{transform:scale(.97)}
+  input:focus{outline:none;border-color:var(--laranja)}
+  .full{width:100%;margin-top:8px}
+  .prim{background:var(--laranja)!important;border-color:var(--laranja)!important;color:#fff!important;font-weight:800}
+  .sec{background:#fff4f0!important;border-color:#ffd6c8!important;color:#c23a1d!important}
+  .leve{background:#f6f7f9!important;border-color:transparent!important;color:var(--suave)!important;font-size:15px;padding:10px}
+  .linha2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .linha2 .full{margin-top:8px}
+  #total{font-size:64px;font-weight:900;text-align:center;line-height:1;color:var(--texto)}
+  .rotuloTotal{text-align:center;color:var(--suave);font-size:14px;margin-top:2px;font-weight:600;letter-spacing:.5px;text-transform:uppercase}
+  #resumo{text-align:center;font-size:16px;margin-top:8px;color:var(--suave)}
+  #bairros{font-size:14px;color:var(--suave)}
+  #leitor{position:relative;border-radius:14px;overflow:hidden;margin-top:8px}
+  #mira{position:absolute;left:10%;width:80%;top:44%;height:12%;border:3px dashed var(--laranja);border-radius:8px;pointer-events:none;box-sizing:border-box;z-index:5}
+  #aviso{position:sticky;top:0;z-index:50;text-align:center;font-size:21px;font-weight:800;color:#fff;background:#3b3f47;border-radius:16px;padding:16px;margin-bottom:12px;box-shadow:0 6px 18px rgba(20,24,40,.18)}
+  .dentro{background:var(--verde)!important}.fora{background:var(--vermelho)!important}
+  .repetido{background:var(--ambar)!important}.semlista{background:var(--roxo)!important}
+  ul{list-style:none;padding:0;margin:0}
+  li{border-left:6px solid #c9ccd3;padding:12px;margin-bottom:10px;background:#fafbfc;font-size:15px;border-radius:12px}
+  li.dentro,li.fora,li.semlista{background:#fafbfc!important}
+  li.dentro{border-color:var(--verde)}li.fora{border-color:var(--vermelho)}li.semlista{border-color:var(--roxo)}
+  li button{padding:11px 8px;font-size:16px}
+  #paradas li{background:#fff!important;border:1.5px solid var(--borda);border-left-width:6px;box-shadow:0 1px 4px rgba(20,24,40,.05)}
+  #paradas li.dentro{border-left-color:var(--verde)}#paradas li.fora{border-left-color:var(--vermelho)}
+  .seg{display:flex;background:#f1f2f5;border-radius:12px;padding:4px;gap:4px;margin-top:6px}
+  .seg label{flex:1;text-align:center;padding:9px 4px;border-radius:9px;font-size:15px;font-weight:700;color:var(--suave);margin:0!important;display:block!important}
+  .seg input{display:none}
+  .seg label:has(input:checked){background:#fff;color:var(--laranja);box-shadow:0 1px 4px rgba(0,0,0,.12)}
+  details{margin-top:10px;border-top:1px solid var(--borda);padding-top:8px}
+  summary{cursor:pointer;font-weight:700;color:var(--suave);font-size:15px;padding:4px 0;list-style:none}
+  summary::before{content:"⚙️ "}
+  details.lista summary::before{content:""}
+  details.lista{border:0;margin:0;padding:0}
+  details.lista summary{font-size:17px;font-weight:800;color:var(--texto)}
+  input[type=file]{background:#f6f7f9;border-style:dashed;font-size:15px}
+  input[type=checkbox],input[type=radio]{width:20px;height:20px;vertical-align:-4px;accent-color:var(--laranja)}
+  #rotaInfo{font-size:15px;background:#f6f7f9;border-radius:10px;padding:8px 10px}
+  #rotaInfo:empty{display:none}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  #mapaTela{display:none;position:fixed;inset:0;z-index:1000;background:#fff;flex-direction:column}
+  #mapaTela.aberta{display:flex}
+  #mapa{flex:1}
+  #mapaRodape{padding:10px 12px 14px;box-shadow:0 -2px 8px rgba(0,0,0,.15);background:#fff}
+  .pino{background:#2f6fde;color:#fff;border:2px solid #fff;border-radius:50%;font:700 13px system-ui;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+  .pino.ok{background:#9e9e9e}.pino.nao{background:#b3261e}
+  .pino.voce{background:#ee4d2d}
+</style>
+</head>
+<body>
+
+<div class="topo"><div class="logo">📦</div><h1>Bipar pacotes</h1></div>
+<div class="conteudo">
+
+<div id="aviso">Pode bipar</div>
+
+<div class="box">
+  <div id="total">0</div>
+  <div class="rotuloTotal">pacotes bipados</div>
+  <div id="resumo"></div>
+  <div id="bairros" style="text-align:center;margin-top:8px"></div>
+</div>
+
+<div class="box">
+  <div class="titulo">📷 Bipar <small>aponte para o código de barras</small></div>
+  <div class="linha2">
+    <button id="camera" class="full prim">Ligar câmera</button>
+    <button id="fechar" class="full sec">Fechar câmera</button>
+  </div>
+  <div id="leitor"></div>
+  <div id="regioes" style="margin-top:12px"><b>Região do dia:</b><br></div>
+  <input id="manual" class="full" placeholder="⌨️ Ou digite o código e dê Enter" autocapitalize="characters">
+  <div class="linha2">
+    <button id="desfazer" class="full leve">↩ Desfazer último</button>
+    <button id="nova" class="full leve">🗑 Zerar contagem</button>
+  </div>
+  <details>
+    <summary>Ajustes da leitura</summary>
+    <label style="display:block;margin-top:8px"><input type="checkbox" id="lercep" checked> Ler o CEP na hora</label>
+    <label style="display:block;margin-top:10px">Fora de rota acima de <input type="number" id="limite" value="5" min="0.5" step="0.5" style="width:90px"> km</label>
+  </details>
+</div>
+
+<div class="box">
+  <div class="titulo">📄 Planilha da rota <small>chega no final, depois de bipar</small></div>
+  <input type="file" id="arquivo" accept=".xlsx,.xls,.csv" class="full">
+  <div id="info" class="dica"></div>
+  <details class="lista" style="margin-top:8px"><summary style="font-size:15px;color:var(--suave)">📋 Ver conferência da planilha</summary><div id="rotaResumo" style="margin-top:8px"></div></details>
+</div>
+
+<div class="box">
+  <div class="titulo">🛵 Rota de entrega</div>
+  <button id="verMapa" class="full prim" style="margin-top:0">🗺️ Ver rota no mapa</button>
+  <div class="linha2">
+    <button id="montar" class="full sec">🔄 Refazer daqui</button>
+    <button id="radar" class="full sec">Ligar radar de entregas</button>
+  </div>
+  <div class="dica" style="margin-top:10px">Abrir o caminho no:</div>
+  <div class="seg">
+    <label><input type="radio" name="nav" value="waze"> Waze</label>
+    <label><input type="radio" name="nav" value="maps"> Maps</label>
+    <label><input type="radio" name="nav" value="perguntar"> Perguntar</label>
+  </div>
+  <details>
+    <summary>Ajustes do radar</summary>
+    <label style="display:block;margin-top:8px">Avisar a <input type="number" id="raio" value="25" min="10" step="5" style="width:80px"> metros da entrega</label>
+    <div class="dica">Só avisa com GPS preciso e quando você já está bem perto (na rua da entrega). Raio maior avisa antes, mas pode pegar a rua do lado.</div>
+  </details>
+  <div id="guiaBateria" style="display:none;margin-top:10px;padding:12px;border-radius:12px;background:#fff6e8;border:1.5px solid #f0b45a">
+    <b>⚠️ O celular pode desligar o radar sozinho</b> para economizar bateria. Aí a bolinha some e ele para de avisar.<br>
+    <b>Para não acontecer:</b>
+    <ol id="passosBateria" style="padding-left:20px;margin:6px 0"></ol>
+    <button id="btBateria" class="full">1. Liberar bateria (tocar em "Permitir")</button>
+    <button id="btAjustes" class="full">2. Abrir ajustes do app</button>
+    <button id="btGuiaOk" class="full">Já fiz, fechar</button>
+  </div>
+  <div id="rotaInfo" style="margin-top:8px"></div>
+  <ul id="paradas" style="margin-top:8px"></ul>
+</div>
+
+<div id="mapaTela">
+  <div id="mapa"></div>
+  <div id="mapaRodape">
+    <div id="mapaResumo" style="font-size:18px;font-weight:700;margin-bottom:8px"></div>
+    <button id="comecar" class="full prim" style="font-size:22px;margin-top:0;padding:16px">▶ Começar</button>
+    <div style="display:flex;gap:8px">
+      <button id="refazerMapa" class="full" style="flex:1">Refazer daqui</button>
+      <button id="fecharMapa" class="full" style="flex:1">Fechar</button>
+    </div>
+  </div>
+</div>
+
+<div class="box">
+  <div class="titulo">🎒 Organizar a bag <small>últimos embaixo, primeiros em cima</small></div>
+  <button id="btOrganizar" class="full prim" style="margin-top:0">Começar a organizar</button>
+  <div class="dica">Ligue a câmera e bipe cada pacote: o app mostra o número dele na rota e se vai embaixo, no meio ou em cima. Escreva o número no pacote.</div>
+  <div id="orgInfo" style="margin-top:8px;font-weight:700"></div>
+  <details class="lista" style="margin-top:8px"><summary style="font-size:15px;color:var(--suave)">📋 Ordem para colocar (do fundo para o topo)</summary><ul id="orgLista" style="margin-top:8px"></ul></details>
+</div>
+
+<div id="orgTela" style="display:none;position:fixed;inset:0;z-index:900;background:rgba(0,0,0,.55);align-items:flex-end" onclick="fecharOrg()">
+  <div style="background:#fff;width:100%;border-radius:22px 22px 0 0;padding:20px 16px 26px;text-align:center" onclick="event.stopPropagation()">
+    <div id="orgCamada" style="display:inline-block;padding:8px 18px;border-radius:30px;color:#fff;font-weight:900;font-size:22px"></div>
+    <div id="orgNum" style="font-size:110px;font-weight:900;line-height:1.05;margin-top:6px"></div>
+    <div id="orgDe" style="color:var(--suave);font-weight:700;font-size:16px"></div>
+    <div id="orgEnd" style="font-size:20px;font-weight:800;margin-top:10px"></div>
+    <div id="orgExtra" style="font-size:16px;color:var(--suave);margin-top:4px"></div>
+    <button class="full prim" style="margin-top:14px" onclick="fecharOrg()">OK, próximo</button>
+  </div>
+</div>
+
+<div class="box"><details class="lista" open><summary>✅ Bipados</summary><ul id="lista" style="margin-top:10px"></ul></details></div>
+<div class="box"><details class="lista"><summary>⏳ Faltam bipar</summary><ul id="faltam" style="margin-top:10px"></ul></details></div>
+
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let rota = {}, bipados = [];
+try {
+  rota = JSON.parse(localStorage.getItem('rota')) || {};
+  bipados = JSON.parse(localStorage.getItem('bipados')) || [];
+} catch (e) {}
+
+function salvar() {
+  localStorage.setItem('rota', JSON.stringify(rota));
+  localStorage.setItem('bipados', JSON.stringify(bipados));
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const mediana = v => { v = [...v].sort((a,b) => a-b); const m = v.length >> 1; return v.length % 2 ? v[m] : (v[m-1]+v[m]) / 2; };
+
+// Distância em linha reta, em km
+function km(a, b) {
+  const r = x => x * Math.PI / 180;
+  const h = Math.sin(r(b.lat-a.lat)/2)**2 + Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(r(b.lon-a.lon)/2)**2;
+  return 12742 * Math.asin(Math.sqrt(h));
+}
+// Centro da rota: mediana, para um endereço muito longe não puxar o centro
+function centro() {
+  const p = Object.values(rota).filter(x => x.lat !== null);
+  return p.length ? { lat: mediana(p.map(x => x.lat)), lon: mediana(p.map(x => x.lon)) } : null;
+}
+const bairro = p => /tradicional/i.test(p.bairro) ? 'Setor Tradicional' : String(p.bairro || 'Sem bairro').trim();
+
+// Memória de CEPs: localização aprendida das planilhas já carregadas (funciona sem internet)
+let memoria = {"71691128":{"bairro":"Setor Tradicional","lat":-15.89477,"lon":-47.77519},"71691959":{"bairro":"Setor Tradicional","lat":-15.89742,"lon":-47.77536},"71691407":{"bairro":"São Sebastião","lat":-15.8972,"lon":-47.77801},"71691129":{"bairro":"Setor Tradicional","lat":-15.89506,"lon":-47.77459},"71691130":{"bairro":"Setor Tradicional","lat":-15.89529,"lon":-47.77443},"71691154":{"bairro":"Setor Tradicional","lat":-15.89381,"lon":-47.77274},"71691126":{"bairro":"Setor Tradicional","lat":-15.89577,"lon":-47.77575},"71691125":{"bairro":"Setor Tradicional","lat":-15.89471,"lon":-47.77622},"71697047":{"bairro":"São Bartolomeu (São Sebastião)","lat":-15.89284,"lon":-47.77813},"71697043":{"bairro":"São Bartolomeu (São Sebastião)","lat":-15.89315,"lon":-47.77763},"71691153":{"bairro":"Setor Tradicional","lat":-15.88879,"lon":-47.77931},"71680453":{"bairro":"Setor Habit Jardim Botânico","lat":-15.88078,"lon":-47.77983},"71680385":{"bairro":"Jardim Botânico","lat":-15.88029,"lon":-47.77878},"71680374":{"bairro":"Jardim Botânico","lat":-15.87933,"lon":-47.77827},"71697055":{"bairro":"São Bartolomeu (São Sebastião)","lat":-15.88968,"lon":-47.7802},"71697063":{"bairro":"São Bartolomeu (São Sebastião)","lat":-15.89329,"lon":-47.77983}};
+try { Object.assign(memoria, JSON.parse(localStorage.getItem('memoria')) || {}); } catch (e) {}
+function localizar(cep) {
+  if (memoria[cep]) return memoria[cep];
+  // CEP novo: usa a média dos CEPs conhecidos da mesma rua/quadra (mesmos 5 primeiros dígitos)
+  const viz = Object.entries(memoria).filter(([k]) => k.slice(0,5) === cep.slice(0,5)).map(([,v]) => v);
+  if (!viz.length) return null;
+  return { bairro: viz[0].bairro, lat: viz.reduce((a,v) => a+v.lat, 0)/viz.length, lon: viz.reduce((a,v) => a+v.lon, 0)/viz.length };
+}
+function centroCeps() {
+  const p = bipados.map(c => ceps[c]).filter(x => x && x.lat != null);
+  return p.length ? { lat: mediana(p.map(x => x.lat)), lon: mediana(p.map(x => x.lon)) } : null;
+}
+// Leitura do CEP: depois do bipe, a câmera procura o CEP na etiqueta do mesmo pacote
+let cepAnterior = '';
+let ceps = {}, pendente = null, ocr, lendo = false, pendenteDesde = 0, avisouSemCep = false, semNativo = false, falhasNativo = 0;
+try { ceps = JSON.parse(localStorage.getItem('ceps')) || {}; } catch (e) {}
+
+// CEP do DF começa com 70 a 73; assim o CEP do remetente de outro estado é ignorado
+const acharCep = t => (t.match(/(?<!\d)7[0-3]\d{3}\s?-\s?\d{3}(?!\d)/) || t.match(/CEP\D{0,4}(7[0-3]\d{6})(?!\d)/i) || [])[0]?.replace(/\D/g, '').slice(-8);
+
+let nomesCep = {};
+try { nomesCep = JSON.parse(localStorage.getItem('nomesCep')) || {}; } catch (e) {}
+async function buscarNome(codigo, cep) {
+  try {
+    const r = await (await fetch('https://viacep.com.br/ws/' + cep + '/json/', { signal: AbortSignal.timeout(6000) })).json();
+    if (!r.bairro) return;
+    nomesCep[cep] = r.bairro;
+    localStorage.setItem('nomesCep', JSON.stringify(nomesCep));
+    if (ceps[codigo]) { ceps[codigo].bairro = r.bairro; localStorage.setItem('ceps', JSON.stringify(ceps)); }
+    desenhar();
+    if (bipados[bipados.length - 1] === codigo) {
+      const s = situacao(codigo);
+      avisar(s.tipo, bipados.length + 'º — ' + s.texto + ' · ' + r.bairro + ' · CEP lido ' + cep.slice(0,5) + '-' + cep.slice(5));
+    }
+  } catch (e) {}
+}
+
+async function anotarCep(codigo, cep, forcado) {
+  const loc = localizar(cep);
+  const nome = loc ? loc.bairro : nomesCep[cep] || 'CEP ' + cep.slice(0,5) + '-' + cep.slice(5);
+  // Avisa na hora; o nome do lugar vem depois pela internet, sem segurar o aviso
+  if (!loc && !nomesCep[cep]) buscarNome(codigo, cep);
+  ceps[codigo] = { cep, forcado, bairro: nome, lat: loc ? loc.lat : null, lon: loc ? loc.lon : null };
+  localStorage.setItem('ceps', JSON.stringify(ceps));
+  desenhar();
+  const s = situacao(codigo);
+  avisar(s.tipo, (bipados.indexOf(codigo)+1) + 'º — ' + s.texto + ' · ' + nome + ' · CEP lido ' + cep.slice(0,5) + '-' + cep.slice(5));
+  tocar(s.tipo);
+}
+
+async function procurarCep() {
+  const video = document.querySelector('#leitor video');
+  // Passou 4 s sem ler o CEP: avisa uma vez e continua tentando
+  if (pendente && !avisouSemCep && Date.now() - pendenteDesde > 4000) {
+    avisouSemCep = true;
+    avisar('semlista', bipados.length + 'º — NÃO LI O CEP — confira o pacote (aponte a linha do CEP no retângulo)');
+    tocar('naolido');
+  }
+  if (lendo || !pendente || !video || !video.videoWidth) return;
+  lendo = true;
+  const codigo = pendente;
+  try {
+    prepararOcr();
+    // Lê só a faixa da mira (meio da tela): muito menos imagem para analisar
+    const vw = video.videoWidth, vh = video.videoHeight;
+    const sx = vw * 0.1, sw = vw * 0.8, sy = vh * 0.44, sh = vh * 0.12;
+    const escala = Math.min(1, 640 / sw);
+    const tela = document.createElement('canvas');
+    tela.width = sw * escala; tela.height = sh * escala;
+    const ctx = tela.getContext('2d');
+    ctx.filter = 'grayscale(1) contrast(1.6)';
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, tela.width, tela.height);
+    // No APK usa o leitor do Google (rápido); no navegador, o Tesseract
+    const nativo = semNativo ? null : window.Capacitor?.Plugins?.LeitorTexto;
+    const data = nativo ? { text: (await nativo.ler({ imagem: tela.toDataURL('image/jpeg', 0.85) })).texto || '' }
+                        : (await (await ocr).recognize(tela)).data;
+    const cep = acharCep(data.text);
+    const texto = data.text.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const forcado = /vitoria|morro\s*da\s*cruz/i.test(texto) ? 'Morro da Cruz / Vitória' : null;
+    if (cep && pendente === codigo && (cep === cepAnterior || forcado || REGIOES.cep[cep] || memReg[cep])) { pendente = null; cepAnterior = ''; await anotarCep(codigo, cep, forcado); }
+    else if (cep) cepAnterior = cep;
+  } catch (e) {
+    // Se o leitor do Google falhar 3 vezes, volta para o leitor antigo
+    if (!semNativo && window.Capacitor?.Plugins?.LeitorTexto && ++falhasNativo >= 3) semNativo = true;
+    else ocr = null;
+  }
+  lendo = false;
+}
+setInterval(procurarCep, 250);
+// Carrega o leitor de CEP já ao ligar a câmera, para o 1º pacote não esperar
+function prepararOcr() {
+  if (ocr || (!semNativo && window.Capacitor?.Plugins?.LeitorTexto)) return;
+  ocr = Tesseract.createWorker('por').then(async w => { await w.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: 'CEP:0123456789- ' }); return w; });
+  ocr.catch(() => { ocr = null; });
+}
+// Regiões de Hugo, aprendidas das planilhas antigas: CEP exato primeiro, depois os 6 primeiros dígitos
+const REGIOES = {"cep":{"71680365":"Papuda","71680368":"Papuda","71680370":"Papuda","71680374":"Papuda","71680385":"Papuda","71680402":"Papuda","71680438":"Papuda","71680453":"Papuda","71680456":"Papuda","71680601":"Papuda","71684666":"Bela Vista","71691044":"Papuda","71691101":"Papuda","71691103":"Papuda","71691104":"Papuda","71691105":"Papuda","71691106":"Papuda","71691107":"Papuda","71691110":"Papuda","71691112":"Papuda","71691113":"Papuda","71691115":"Papuda","71691116":"Papuda","71691122":"Papuda","71691125":"Papuda","71691126":"Papuda","71691127":"Papuda","71691128":"Papuda","71691129":"Papuda","71691130":"Papuda","71691131":"Papuda","71691132":"Papuda","71691133":"Papuda","71691134":"Papuda","71691135":"Papuda","71691137":"Papuda","71691138":"Papuda","71691140":"Papuda","71691141":"Papuda","71691143":"Papuda","71691144":"Papuda","71691146":"Papuda","71691147":"Papuda","71691149":"Papuda","71691153":"Papuda","71691154":"Papuda","71691241":"Papuda","71691242":"Papuda","71691244":"Papuda","71691247":"Papuda","71691256":"Papuda","71691261":"Papuda","71691265":"Papuda","71691266":"Papuda","71691403":"Papuda","71691407":"Papuda","71691409":"Papuda","71691411":"Papuda","71691415":"Papuda","71691417":"Papuda","71691419":"Papuda","71691421":"Papuda","71691431":"Papuda","71691433":"Papuda","71691439":"Papuda","71691447":"Papuda","71691461":"Papuda","71691475":"Papuda","71691551":"Papuda","71691553":"Papuda","71691555":"Papuda","71691557":"Papuda","71691573":"Papuda","71691577":"Papuda","71691579":"Papuda","71691581":"Papuda","71691585":"Papuda","71691587":"Papuda","71691589":"Papuda","71691591":"Papuda","71691597":"Papuda","71691611":"Papuda","71691623":"Papuda","71691630":"Papuda","71691633":"Papuda","71691641":"Papuda","71691959":"Papuda","71692020":"Papuda","71692040":"Papuda","71692100":"Papuda","71692107":"Papuda","71692110":"Papuda","71692113":"Papuda","71692116":"Papuda","71692122":"Papuda","71692125":"Papuda","71692149":"Papuda","71692152":"Papuda","71692200":"Papuda","71692201":"Papuda","71692204":"Papuda","71692207":"Papuda","71692210":"Papuda","71692216":"Papuda","71692219":"Papuda","71692234":"Papuda","71692246":"Papuda","71692310":"Papuda","71692315":"Papuda","71692330":"Papuda","71693001":"Vila Nova","71693003":"Vila Nova","71693004":"Vila Nova","71693006":"Vila Nova","71693008":"Vila Nova","71693009":"Vila Nova","71693010":"Vila Nova","71693012":"Vila Nova","71693014":"Vila Nova","71693017":"Vila Nova","71693018":"Vila Nova","71693019":"Vila Nova","71693020":"Vila Nova","71693021":"Vila Nova","71693022":"Vila Nova","71693023":"Vila Nova","71693024":"Vila Nova","71693025":"Vila Nova","71693026":"Vila Nova","71693030":"Vila Nova","71693032":"Vila Nova","71693033":"Vila Nova","71693037":"Vila Nova","71693049":"Vila Nova","71693050":"Vila Nova","71693051":"Vila Nova","71693052":"Vila Nova","71693053":"Vila Nova","71693054":"Vila Nova","71693055":"Vila Nova","71693058":"Vila Nova","71693090":"Vila Nova","71693101":"Vila Nova","71693102":"Vila Nova","71693103":"Vila Nova","71693105":"Vila Nova","71693106":"Vila Nova","71693108":"Vila Nova","71693109":"Vila Nova","71693111":"Vila Nova","71693112":"Vila Nova","71693114":"Vila Nova","71693116":"Vila Nova","71693117":"Vila Nova","71693119":"Vila Nova","71693120":"Vila Nova","71693121":"Vila Nova","71693122":"Vila Nova","71693124":"Vila Nova","71693128":"Vila Nova","71693129":"Vila Nova","71693130":"Vila Nova","71693131":"Vila Nova","71693132":"Vila Nova","71693133":"Vila Nova","71693135":"Vila Nova","71693139":"Vila Nova","71693144":"Vila Nova","71693145":"Vila Nova","71693146":"Vila Nova","71693147":"Vila Nova","71693148":"Vila Nova","71693149":"Vila Nova","71693152":"Vila Nova","71693153":"Vila Nova","71693154":"Vila Nova","71693155":"Vila Nova","71693159":"Vila Nova","71693163":"Vila Nova","71693165":"Vila Nova","71693166":"Vila Nova","71693168":"Vila Nova","71693170":"Vila Nova","71693171":"Vila Nova","71693172":"Vila Nova","71693209":"Vila Nova","71693214":"Vila Nova","71693217":"Vila Nova","71693320":"Vila Nova","71693321":"Crixá","71693322":"Crixá","71693323":"Crixá","71693500":"Crixá","71693714":"Papuda","71694017":"Vila Nova","71694033":"Bela Vista","71694034":"Bela Vista","71694035":"Bela Vista","71694037":"Bela Vista","71694038":"Bela Vista","71694039":"Bela Vista","71694040":"Bela Vista","71694041":"Bela Vista","71694042":"Bela Vista","71694043":"Bela Vista","71694044":"Bela Vista","71694045":"Bela Vista","71694102":"Bela Vista","71694104":"Bela Vista","71694105":"Bela Vista","71694107":"Bela Vista","71694108":"Bela Vista","71694109":"Bela Vista","71694112":"Bela Vista","71694113":"Bela Vista","71694114":"Bela Vista","71694116":"Bela Vista","71694117":"Bela Vista","71695040":"Crixá","71695060":"Crixá","71695070":"Crixá","71695073":"Crixá","71695082":"Crixá","71695085":"Crixá","71695094":"Crixá","71695097":"Crixá","71697043":"Papuda","71697047":"Papuda","71697055":"Papuda","71697063":"Papuda","71699899":"Bela Vista","71731140":"Papuda","71825400":"Papuda","71990180":"Papuda"},"pref":{"716803":"Papuda","716804":"Papuda","716806":"Papuda","716846":"Bela Vista","716910":"Papuda","716911":"Papuda","716912":"Papuda","716914":"Papuda","716915":"Papuda","716916":"Papuda","716919":"Papuda","716920":"Papuda","716921":"Papuda","716922":"Papuda","716923":"Papuda","716930":"Vila Nova","716931":"Vila Nova","716932":"Vila Nova","716933":"Crixá","716935":"Crixá","716937":"Papuda","716940":"Bela Vista","716941":"Bela Vista","716950":"Crixá","716970":"Papuda","716998":"Bela Vista","717311":"Papuda","718254":"Papuda","719901":"Papuda"}};
+let memReg = {};
+try { memReg = JSON.parse(localStorage.getItem('memReg')) || {}; } catch (e) {}
+const NOMES_REG = ['Papuda', 'Vila Nova']; // Bela Vista, Crixá e outras: sempre fora de rota
+// Morro da Cruz e Residencial Vitória: sempre fora de rota (71693-5xx e 71693-7xx)
+const FORA_SEMPRE = cep => /^716935|^716937/.test(cep) ? 'Morro da Cruz / Vitória' : null;
+const regiaoDe = cep => (/^716[89]/.test(cep) ? null : 'Outra cidade') || FORA_SEMPRE(cep) || (/^716932/.test(cep) ? 'João Cândido' : null) || (/^716940|^716933/.test(cep) ? 'Vila Nova' : null) || memReg[cep] || REGIOES.cep[cep] || REGIOES.pref[cep.slice(0,6)] || null;
+const regioesDoDia = () => [...document.querySelectorAll('#regioes input:checked')].map(i => i.value);
+function checarRegiao(codigo) {
+  const sel = regioesDoDia();
+  const cep = (rota[codigo] || ceps[codigo] || {}).cep;
+  const forcado = (ceps[codigo] || {}).forcado;
+  if (forcado) return { tipo: 'fora', texto: 'FORA DE ROTA: ' + forcado };
+  if (!cep) return null;
+  const reg = regiaoDe(cep);
+  if (reg && !NOMES_REG.includes(reg)) return { tipo: 'fora', texto: 'FORA DE ROTA: ' + (reg === 'Outra cidade' ? (nomesCep[cep] || 'fora de São Sebastião') : reg) };
+  if (!sel.length) return null;
+  if (!reg) return { tipo: 'semlista', texto: 'REGIÃO DESCONHECIDA (CEP ' + cep.slice(0,5) + '-' + cep.slice(5) + ')' };
+  return sel.includes(reg) ? { tipo: 'dentro', texto: reg } : { tipo: 'fora', texto: 'FORA DE ROTA: ' + reg };
+}
+(() => {
+  let salvas = [];
+  try { salvas = JSON.parse(localStorage.getItem('regDia')) || []; } catch (e) {}
+  document.getElementById('regioes').insertAdjacentHTML('beforeend', NOMES_REG.map(n =>
+    '<label style="display:inline-block;margin:6px 14px 0 0;font-size:18px"><input type="checkbox" value="' + n + '"' +
+    (salvas.includes(n) ? ' checked' : '') + '> ' + n + '</label>').join(''));
+  document.getElementById('regioes').onchange = () => {
+    localStorage.setItem('regDia', JSON.stringify(regioesDoDia()));
+    desenhar();
+  };
+})();
+
+function situacao(codigo) {
+  const porRegiao = checarRegiao(codigo);
+  if (porRegiao) return porRegiao;
+  if (!Object.keys(rota).length) {
+    const q = ceps[codigo];
+    if (!q) return { tipo: 'dentro', texto: 'CONTADO' };
+    if (q.lat == null) return { tipo: 'semlista', texto: 'CEP sem localização conhecida' };
+    const d = km(centroCeps(), q);
+    return d > Number($('limite').value)
+      ? { tipo: 'fora', texto: 'FORA DE ROTA: ' + d.toFixed(1) + ' km' }
+      : { tipo: 'dentro', texto: 'Dentro da rota' };
+  }
+  const p = rota[codigo];
+  if (!p) return { tipo: 'semlista', texto: 'NÃO ESTÁ NA PLANILHA' };
+  const c = centro();
+  if (p.lat === null || !c) return { tipo: 'semlista', texto: 'SEM LOCALIZAÇÃO NA PLANILHA' };
+  const d = km(c, p);
+  return d > Number($('limite').value)
+    ? { tipo: 'fora', texto: 'FORA DE ROTA: ' + d.toFixed(1) + ' km' }
+    : { tipo: 'dentro', texto: 'Dentro da rota' };
+}
+
+function descricao(codigo) {
+  const p = rota[codigo];
+  if (!p) return (ceps[codigo] ? '<b>' + esc(ceps[codigo].bairro) + '</b><br>' : '') + esc(codigo);
+  const parada = p.parada && p.parada !== '-' ? ' · parada ' + esc(p.parada) : '';
+  return '<b>' + esc(bairro(p)) + '</b>' + parada + '<br>' + esc(codigo);
+}
+
+function desenhar() {
+  const cont = { dentro: 0, fora: 0, semlista: 0 };
+  const linhas = bipados.map((c, i) => {
+    const s = situacao(c);
+    cont[s.tipo]++;
+    return '<li class="' + s.tipo + '"><b>' + (i+1) + '. ' + s.texto + '</b><br>' + descricao(c) + '</li>';
+  });
+  const faltam = Object.keys(rota).filter(c => !bipados.includes(c));
+  const porBairro = {};
+  bipados.filter(c => rota[c] || ceps[c]).forEach(c => { const b = bairro(rota[c] || ceps[c]); porBairro[b] = (porBairro[b] || 0) + 1; });
+  $('bairros').innerHTML = Object.entries(porBairro).map(([b, n]) => esc(b) + ': <b>' + n + '</b>').join('<br>');
+  $('total').textContent = bipados.length;
+  $('resumo').textContent = Object.keys(rota).length
+    ? cont.dentro + ' dentro · ' + cont.fora + ' fora · ' + cont.semlista + ' sem conferir'
+    : 'Rota ainda não conferida';
+  $('lista').innerHTML = linhas.reverse().join('');
+  $('faltam').innerHTML = faltam.map(c => '<li>' + descricao(c) + '</li>').join('');
+  // Resumo da planilha inteira, sem precisar bipar
+  const todos = Object.keys(rota);
+  const bairros = {};
+  todos.forEach(c => { const b = bairro(rota[c]); bairros[b] = (bairros[b] || 0) + 1; });
+  const longe = todos.filter(c => situacao(c).tipo === 'fora');
+  $('rotaResumo').innerHTML = !todos.length ? '' :
+    '<p><b>' + todos.length + ' pacotes na rota · ' + longe.length + ' fora de rota</b></p>' +
+    Object.entries(bairros).sort((a,b) => b[1]-a[1]).map(([b, n]) => esc(b) + ': <b>' + n + '</b>').join('<br>') +
+    '<ul>' + longe.map(c => '<li class="fora"><b>' + situacao(c).texto + '</b><br>' + descricao(c) + '</li>').join('') + '</ul>';
+  $('info').textContent = Object.keys(rota).length ? Object.keys(rota).length + ' pacotes na planilha' : '';
+}
+
+let audio;
+function tocar(tipo) {
+  const bipes = { dentro: [880], fora: [300, 300, 300], repetido: [500, 500], semlista: [200], naolido: [700, 400, 700, 400] }[tipo];
+  navigator.vibrate?.(bipes.flatMap(() => [150, 80]));
+  audio ||= new (window.AudioContext || window.webkitAudioContext)();
+  audio.resume();
+  bipes.forEach((f, i) => {
+    const o = audio.createOscillator();
+    o.frequency.value = f;
+    o.connect(audio.destination);
+    o.start(audio.currentTime + i * 0.25);
+    o.stop(audio.currentTime + i * 0.25 + 0.15);
+  });
+}
+function avisar(tipo, texto) {
+  $('aviso').className = tipo;
+  $('aviso').textContent = texto;
+}
+
+// Só aceita código de rastreio da Shopee (BR + 13 caracteres); ignora os outros códigos da etiqueta
+function registrar(lido) {
+  const codigo = (String(lido).toUpperCase().match(/BR[0-9A-Z]{13}/) || [])[0];
+  if (!codigo) return avisar('', 'Não é o rastreio. Li: ' + String(lido).slice(0, 80));
+  if (modoOrganizar) return organizar(codigo);
+  const pos = bipados.indexOf(codigo);
+  if (pos >= 0) {
+    avisar('repetido', 'JÁ BIPADO (foi o ' + (pos+1) + 'º)');
+    return tocar('repetido');
+  }
+  bipados.push(codigo);
+  salvar(); desenhar();
+  const s = situacao(codigo);
+  avisar(s.tipo, bipados.length + 'º — ' + (rota[codigo] ? bairro(rota[codigo]) + ' — ' : '') + s.texto);
+  tocar(s.tipo);
+  pendente = !$('lercep').checked || rota[codigo] || ceps[codigo] ? null : codigo;
+  pendenteDesde = Date.now(); avisouSemCep = false;
+  if (pendente) avisar('', bipados.length + 'º contado — ponha só a linha do CEP dentro do retângulo laranja');
+  else if (ceps[codigo]) avisar(s.tipo, bipados.length + 'º — ' + ceps[codigo].bairro);
+}
+
+// ===== Rota de entrega: ordem pela distância real entre os pontos (bom para moto e carro) =====
+let ordem = [], entregues = [], naoEnt = {};
+try { naoEnt = JSON.parse(localStorage.getItem('naoEnt')) || {}; } catch (e) {}
+const resolvida = k => entregues.includes(k) || !!naoEnt[k];
+try { ordem = JSON.parse(localStorage.getItem('ordem')) || []; entregues = JSON.parse(localStorage.getItem('entregues')) || []; } catch (e) {}
+const salvarRota = () => { localStorage.setItem('naoEnt', JSON.stringify(naoEnt)); localStorage.setItem('ordem', JSON.stringify(ordem)); localStorage.setItem('entregues', JSON.stringify(entregues)); };
+// Tudo no MESMO LUGAR vira uma parada só, mesmo que seja para pessoas/casas diferentes:
+// mesmo endereço, ou mesmo ponto no mapa, ou até 10 m de distância. Mostra todos os pacotes de uma vez.
+const temValor = v => v !== undefined && v !== null && String(v).trim() !== '' && String(v).trim() !== '-';
+const chaveAntiga = p => p.lat.toFixed(5) + ',' + p.lon.toFixed(5) + '_' + partesEndereco(p.endereco).principal.replace(/[^0-9A-Za-z]/g, '');
+let cacheParadas = null, cacheRota = null;
+function paradas() {
+  if (cacheRota === rota && cacheParadas) return cacheParadas;
+  const itens = Object.entries(rota).filter(([c, p]) => p.lat != null).map(([c, p]) => ({ c, p, end: partesEndereco(p.endereco).principal.toLowerCase().replace(/[^0-9a-z]/g, '') }));
+  const pai = itens.map((_, i) => i);
+  const raiz = i => pai[i] === i ? i : (pai[i] = raiz(pai[i]));
+  for (let i = 0; i < itens.length; i++) for (let j = i + 1; j < itens.length; j++) {
+    const a = itens[i], b = itens[j];
+    if ((a.end && a.end === b.end) || km(a.p, b.p) <= 0.010) pai[raiz(i)] = raiz(j);
+  }
+  const grupos = {};
+  itens.forEach((it, i) => (grupos[raiz(i)] ||= []).push(it));
+  const g = {};
+  Object.values(grupos).forEach(lista => {
+    lista.sort((a, b) => (Number(a.p.ordem) || 1e9) - (Number(b.p.ordem) || 1e9) || a.c.localeCompare(b.c));
+    const k = 'p_' + [...lista.map(x => x.c)].sort()[0];
+    const s = { k, lat: lista[0].p.lat, lon: lista[0].p.lon, endereco: lista[0].p.endereco, codigos: [], ordens: [], paradasEtq: [], pacotes: [], antigas: [] };
+    lista.forEach(({ c, p }) => {
+      s.codigos.push(c);
+      if (temValor(p.ordem)) s.ordens.push(String(p.ordem).trim());
+      if (temValor(p.parada) && !s.paradasEtq.includes(String(p.parada).trim())) s.paradasEtq.push(String(p.parada).trim());
+      const pe = partesEndereco(p.endereco);
+      s.pacotes.push({ c, ordem: temValor(p.ordem) ? String(p.ordem).trim() : '', casa: pe.principal, resto: pe.resto });
+      s.antigas.push(chaveAntiga(p));
+    });
+    // várias casas diferentes no mesmo lugar: mostra todas no título
+    const casas = [...new Set(s.pacotes.map(x => x.casa))];
+    const ruas = [...new Set(casas.map(x => x.replace(/\s*·\s*Casa .*$/, '')))];
+    s.titulo = casas.length === 1 ? casas[0]
+      : ruas.length === 1 && casas.every(x => / · Casa /.test(x)) ? ruas[0] + ' · Casas ' + casas.map(x => x.replace(/^.* · Casa /, '')).join(' e ')
+      : casas.join('  +  ');
+    g[k] = s;
+  });
+  cacheRota = rota; cacheParadas = g;
+  return g;
+}
+// Lista de pacotes da parada, para achar no baú: "Ordem 88 · Casa 23"
+function listaPacotes(p) {
+  const casasDif = new Set(p.pacotes.map(x => x.casa)).size > 1;
+  return p.pacotes.map(x => (x.ordem ? 'Ordem ' + x.ordem : '…' + x.c.slice(-5)) + (casasDif ? ' · ' + x.casa.replace(/^.*·\s*/, '') : ''));
+}
+// Complementos (portão marrom, sobrado...) de todos os pacotes da parada, sem repetir
+function complementos(p) { return [...new Set(p.pacotes.map(x => x.resto).filter(Boolean))].join(' / '); }
+// Quadro preto com os pacotes: "📦 3 PACOTES AQUI" + um por linha (Parada da etiqueta e Ordem)
+function blocoPacotes(p) {
+  const caixa = 'display:inline-block;margin-top:4px;background:#111;color:#fff;padding:4px 10px;border-radius:6px;font-size:18px;font-weight:700;line-height:1.4';
+  if (p.codigos.length === 1) return etiqueta(p) ? '<br><span style="' + caixa + '">📦 ' + esc(etiqueta(p)) + '</span>' : '';
+  return '<br><span style="' + caixa + '">📦 ' + p.codigos.length + ' PACOTES AQUI' + (p.paradasEtq.length ? ' · Parada ' + esc(p.paradasEtq.join('/')) : '') +
+    '<br>' + listaPacotes(p).map(x => '• ' + esc(x)).join('<br>') + '</span>';
+}
+// Versões antigas guardavam a parada por outro nome: converte para não perder o que já foi marcado
+function migrarChaves() {
+  const g = paradas(), mapa_ = {};
+  Object.values(g).forEach(s => s.antigas.forEach(a => mapa_[a] = s.k));
+  const conv = k => g[k] ? k : mapa_[k];
+  if (!ordem.some(k => !g[k] && mapa_[k]) && !entregues.some(k => !g[k] && mapa_[k]) && !Object.keys(naoEnt).some(k => !g[k] && mapa_[k])) return;
+  ordem = [...new Set(ordem.map(conv).filter(Boolean))];
+  entregues = [...new Set(entregues.map(conv).filter(Boolean))];
+  const n = {}; Object.entries(naoEnt).forEach(([k, v]) => { const c = conv(k); if (c) n[c] = v; }); naoEnt = n;
+  salvarRota();
+}
+// Números da etiqueta colada no pacote (para achar no baú/bag): "Parada 15 · Ordem 28"
+function etiqueta(p) {
+  const par = p.paradasEtq.length ? 'Parada ' + p.paradasEtq.join('/') : '';
+  const ord = p.ordens.length ? 'Ordem ' + [...p.ordens].sort((a, b) => a - b).join(', ') : '';
+  return [par, ord].filter(Boolean).join(' · ');
+}
+function ordenar(pts, ini) {
+  const n = pts.length;
+  if (!n) return [];
+  const D = pts.map(a => pts.map(b => km(a, b)));
+  const dIni = pts.map(p => ini ? km(ini, p) : 0);
+  // começa no ponto mais perto de mim (ou, sem GPS, no mais afastado do centro)
+  let s = 0;
+  if (ini) pts.forEach((p, i) => { if (dIni[i] < dIni[s]) s = i; });
+  else { const c = { lat: mediana(pts.map(p => p.lat)), lon: mediana(pts.map(p => p.lon)) }; pts.forEach((p, i) => { if (km(c, p) > km(c, pts[s])) s = i; }); }
+  const o = [s], resto = new Set(pts.keys()); resto.delete(s);
+  while (resto.size) { const u = o[o.length - 1]; let m = -1; resto.forEach(j => { if (m < 0 || D[u][j] < D[u][m]) m = j; }); o.push(m); resto.delete(m); }
+  // ajuste 2-opt: desfaz cruzamentos e idas e vindas
+  const dist = (a, b) => a < 0 ? (ini ? dIni[b] : 0) : D[a][b];
+  for (let melhorou = true, voltas = 0; melhorou && voltas < 50; voltas++) {
+    melhorou = false;
+    for (let i = 0; i < n - 1; i++) for (let j = i + 1; j < n; j++) {
+      const a = i ? o[i - 1] : -1, b = o[i], c = o[j], d = j + 1 < n ? o[j + 1] : null;
+      const antes = (a < 0 && !ini && i === 0 ? 0 : dist(a, b)) + (d === null ? 0 : D[c][d]);
+      const depois = (a < 0 && !ini && i === 0 ? 0 : dist(a, c)) + (d === null ? 0 : D[b][d]);
+      if (depois < antes - 1e-9) { o.splice(i, j - i + 1, ...o.slice(i, j + 1).reverse()); melhorou = true; }
+    }
+  }
+  return o.map(i => pts[i]);
+}
+async function montarRota() {
+  if (organizados.length && ordem.length && !confirm('Você já organizou a bag com a ordem atual. Refazer a rota muda os números. Continuar?')) return;
+  const g = paradas();
+  const faltam = Object.values(g).filter(p => !resolvida(p.k));
+  if (!faltam.length) return avisar('semlista', Object.keys(g).length ? 'Tudo entregue!' : 'Carregue a planilha da rota primeiro');
+  avisar('', 'Pegando sua localização...');
+  const aqui = await new Promise(r => navigator.geolocation ? navigator.geolocation.getCurrentPosition(
+    p => r({ lat: p.coords.latitude, lon: p.coords.longitude }), () => r(null), { enableHighAccuracy: true, timeout: 10000 }) : r(null));
+  ordem = ordenar(faltam, aqui).map(p => p.k);
+  inicio = aqui;
+  salvarRota(); desenharRota();
+  avisar('dentro', 'Rota montada: ' + ordem.length + ' paradas' + (aqui ? '' : ' (sem GPS: começa pela ponta)'));
+}
+// "Quadra 305 Conjunto 12, 28, Casa portão marrom" -> principal "Q 305 · Cj 12 · Casa 28", resto "Casa portão marrom"
+function partesEndereco(e) {
+  const pedacos = String(e || '').split(',').map(s => s.trim()).filter(Boolean);
+  let rua = (pedacos[0] || '').replace(/\bquadra\b/i, 'Q').replace(/\bconjunto\b/i, 'Cj')
+    .replace(/cond(om[ií]nio)?\.?\s*(res(idencial)?\.?)?\s*/i, 'Cond. ').replace(/\s+/g, ' ');
+  rua = rua.replace(/(Q \S+) (Cj)/, '$1 · $2');
+  const casa = pedacos[1] ? ' · Casa ' + pedacos[1].replace(/^(casa|cs)\s*/i, '') : '';
+  return { principal: rua + casa, resto: pedacos.slice(2).join(', ') };
+}
+// Abre o link no app certo (no APK); no navegador, abre normal
+async function abrirLink(url, pacote) {
+  const R = window.Capacitor?.Plugins?.Radar;
+  if (R) { try { await R.abrir({ url, pacote }); return; } catch (e) {} }
+  location.href = url;
+}
+function irPara(k) {
+  const p = paradas()[k]; if (!p) return;
+  const nav = (document.querySelector('input[name=nav]:checked') || {}).value || 'waze';
+  if (nav === 'waze') abrirLink('https://waze.com/ul?ll=' + p.lat + ',' + p.lon + '&navigate=yes', 'com.waze');
+  else if (nav === 'maps') abrirLink('https://www.google.com/maps/dir/?api=1&destination=' + p.lat + ',' + p.lon, 'com.google.android.apps.maps');
+  else abrirLink('geo:' + p.lat + ',' + p.lon + '?q=' + p.lat + ',' + p.lon, ''); // o Android pergunta qual app usar
+}
+// Street View (foto da rua) no ponto da entrega
+function verRua(k) {
+  const p = paradas()[k]; if (!p) return;
+  abrirLink('https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=' + p.lat + ',' + p.lon, 'com.google.android.apps.maps');
+}
+function entregar(k) {
+  if (entregues.includes(k)) entregues = entregues.filter(x => x !== k); else { entregues.push(k); delete naoEnt[k]; }
+  salvarRota(); desenharRota(); if (mapa) desenharMapa();
+  if (radarLigado) enviarRadar(); // entregue sai do radar
+}
+// Não entregue: escolhe o motivo; a parada sai do radar e do mapa e vai para "voltam para a base"
+const MOTIVOS = ['Cliente ausente', 'Endereço não encontrado', 'Recusado', 'Área de risco / sem acesso', 'Outro'];
+let escolhendo = null;
+function naoEntregar(k) { escolhendo = escolhendo === k ? null : k; desenharRota(); }
+function marcarNao(k, i) {
+  naoEnt[k] = MOTIVOS[i]; entregues = entregues.filter(x => x !== k); escolhendo = null;
+  salvarRota(); desenharRota(); if (mapa) desenharMapa();
+  if (radarLigado) enviarRadar();
+}
+function voltarParaRota(k) {
+  delete naoEnt[k]; entregues = entregues.filter(x => x !== k);
+  salvarRota(); desenharRota(); if (mapa) desenharMapa();
+  if (radarLigado) enviarRadar();
+}
+function desenharRota() {
+  const g = paradas();
+  const lista = ordem.filter(k => g[k]);
+  const abertas = lista.filter(k => !resolvida(k)), feitas = lista.filter(k => entregues.includes(k)), nao = lista.filter(k => naoEnt[k] && !entregues.includes(k));
+  const pacNao = nao.reduce((s, k) => s + g[k].codigos.length, 0);
+  $('rotaInfo').innerHTML = lista.length ? ('<b>' + feitas.length + '</b> entregues · <b style="color:#b3261e">' + nao.length + '</b> não entregues · <b>' + abertas.length + '</b> faltam') : '';
+  const titulo = t => '<li style="border:0;background:none;font-weight:700;font-size:17px;padding:10px 0 4px">' + t + '</li>';
+  $('paradas').innerHTML = abertas.map(k => item(k)).join('') +
+    (nao.length ? titulo('❌ Não entregues — voltam para a base (' + pacNao + ' pacote' + (pacNao > 1 ? 's' : '') + ')') + nao.map(k => item(k)).join('') : '') +
+    (feitas.length ? titulo('✅ Entregues') + feitas.map(k => item(k)).join('') : '');
+  function item(k) {
+    const p = g[k], ok = entregues.includes(k), mot = naoEnt[k];
+    const fim = ok || mot;
+    const botoes = fim
+      ? '<br>' + (mot ? '<b style="color:#b3261e">Motivo: ' + esc(mot) + '</b><br>' : '') +
+        '<button onclick="voltarParaRota(\'' + k + '\')" style="margin-top:6px;width:98%">Desfazer (volta para a rota)</button>'
+      : '<br><button onclick="irPara(\'' + k + '\')" style="margin-top:6px;width:48%">Ir</button> ' +
+        '<button onclick="verRua(\'' + k + '\')" style="margin-top:6px;width:48%">Ver rua</button>' +
+        '<br><button onclick="entregar(\'' + k + '\')" style="margin-top:6px;width:48%;background:#137333;color:#fff;font-weight:700">Entregue</button> ' +
+        '<button onclick="naoEntregar(\'' + k + '\')" style="margin-top:6px;width:48%;background:#b3261e;color:#fff;font-weight:700">Não entregue</button>' +
+        (escolhendo === k ? '<div style="margin-top:6px">Motivo:' + MOTIVOS.map((m, i) => '<button onclick="marcarNao(\'' + k + '\',' + i + ')" style="display:block;width:98%;margin-top:4px;font-size:16px">' + m + '</button>').join('') + '</div>' : '');
+    return '<li class="' + (ok ? 'dentro' : mot ? 'fora' : '') + '" style="' + (fim ? 'opacity:.6' : '') + '"><b style="font-size:20px">' + (lista.indexOf(k) + 1) + '</b> — <b style="font-size:20px">' + esc(p.titulo) + '</b>' +
+      (complementos(p) ? '<br><span style="color:#555">' + esc(complementos(p)) + '</span>' : '') +
+      blocoPacotes(p) +
+      botoes + '</li>';
+  }
+}
+$('montar').onclick = montarRota;
+
+// ===== Organizar a bag: bipa o pacote e o app diz o número na rota e se vai embaixo, no meio ou em cima =====
+let modoOrganizar = false, organizados = [];
+try { organizados = JSON.parse(localStorage.getItem('organizados')) || []; } catch (e) {}
+function posicaoNaRota(codigo) {
+  const g = paradas(), lista = ordem.filter(k => g[k]);
+  const i = lista.findIndex(k => g[k].codigos.includes(codigo));
+  return i < 0 ? null : { n: i + 1, total: lista.length, p: g[lista[i]] };
+}
+function organizar(codigo) {
+  if (!ordem.length) return avisar('semlista', 'Monte a rota primeiro (carregue a planilha)');
+  const r = posicaoNaRota(codigo);
+  const tela = $('orgTela'), cam = $('orgCamada');
+  tela.style.display = 'flex';
+  if (!r) {
+    cam.textContent = 'NÃO ESTÁ NA ROTA'; cam.style.background = 'var(--vermelho)';
+    $('orgNum').textContent = '?'; $('orgDe').textContent = codigo; $('orgEnd').textContent = 'Separe este pacote'; $('orgExtra').textContent = '';
+    return tocar('fora');
+  }
+  const terco = r.total / 3;
+  const [txt, cor] = r.n > 2 * terco ? ['⬇️ EMBAIXO', '#6d4c41'] : r.n > terco ? ['↔️ NO MEIO', '#b26a00'] : ['⬆️ EM CIMA', 'var(--verde)'];
+  cam.textContent = txt; cam.style.background = cor;
+  $('orgNum').textContent = 'Nº ' + r.n;
+  $('orgDe').textContent = 'de ' + r.total + ' paradas';
+  $('orgEnd').textContent = r.p.titulo;
+  const ja = organizados.includes(codigo);
+  if (!ja) { organizados.push(codigo); localStorage.setItem('organizados', JSON.stringify(organizados)); }
+  const daParada = r.p.codigos.filter(c => organizados.includes(c)).length;
+  $('orgExtra').textContent = (r.p.codigos.length > 1 ? 'Pacote ' + daParada + ' de ' + r.p.codigos.length + ' desta parada · ' : '') + (ja ? 'já tinha sido organizado' : 'escreva "' + r.n + '" no pacote');
+  tocar(ja ? 'repetido' : 'dentro');
+  desenharOrg();
+}
+function fecharOrg() { $('orgTela').style.display = 'none'; }
+function desenharOrg() {
+  const g = paradas(), lista = ordem.filter(k => g[k]);
+  const total = lista.reduce((s, k) => s + g[k].codigos.length, 0);
+  const feitos = lista.reduce((s, k) => s + g[k].codigos.filter(c => organizados.includes(c)).length, 0);
+  $('orgInfo').textContent = lista.length ? feitos + ' de ' + total + ' pacotes organizados' + (feitos === total && total ? ' ✅ tudo pronto!' : '') : '';
+  $('orgLista').innerHTML = lista.map((k, i) => ({ k, n: i + 1 })).reverse().map(({ k, n }) => {
+    const p = g[k], ok = p.codigos.filter(c => organizados.includes(c)).length;
+    return '<li class="' + (ok === p.codigos.length ? 'dentro' : '') + '"><b>Nº ' + n + '</b> — ' + esc(p.titulo) +
+      (p.codigos.length > 1 ? ' <b>(' + p.codigos.length + ' pacotes)</b>' : '') + ' · ' + ok + '/' + p.codigos.length + '</li>';
+  }).join('');
+}
+$('btOrganizar').onclick = async () => {
+  if (!modoOrganizar) {
+    if (!Object.keys(paradas()).length) return avisar('semlista', 'Carregue a planilha da rota primeiro');
+    if (!ordem.length) await montarRota();
+    modoOrganizar = true; pendente = null;
+    $('btOrganizar').textContent = '✅ Terminar de organizar'; $('btOrganizar').className = 'full sec';
+    avisar('dentro', 'Organizando: bipe cada pacote. Contagem pausada.');
+    if (!leitor) $('camera').onclick();
+  } else {
+    modoOrganizar = false;
+    $('btOrganizar').textContent = 'Começar a organizar'; $('btOrganizar').className = 'full prim';
+    fecharOrg(); avisar('', 'Pode bipar');
+  }
+  desenharOrg();
+};
+desenharOrg();
+
+// ===== Tela do mapa: pontos numerados + linha do trajeto, e o botão Começar =====
+let inicio = null, mapa = null, camada = null;
+function desenharMapa() {
+  if (!window.L) { $('mapaResumo').textContent = 'Mapa precisa de internet. A lista da rota funciona normal.'; return; }
+  if (!mapa) {
+    mapa = L.map('mapa', { zoomControl: true });
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapa);
+  }
+  if (camada) camada.remove();
+  camada = L.layerGroup().addTo(mapa);
+  const g = paradas();
+  const lista = ordem.filter(k => g[k]);
+  const abertas = lista.filter(k => !resolvida(k));
+  const linha = (inicio ? [[inicio.lat, inicio.lon]] : []).concat(abertas.map(k => [g[k].lat, g[k].lon]));
+  if (linha.length > 1) L.polyline(linha, { color: '#2f6fde', weight: 5, opacity: .8 }).addTo(camada);
+  lista.forEach(k => {
+    const p = g[k], n = lista.indexOf(k) + 1, ok = entregues.includes(k), nao = !!naoEnt[k];
+    const tam = n > 99 ? 32 : 26;
+    L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', html: '<div class="pino' + (ok ? ' ok' : nao ? ' nao' : '') + '" style="width:' + tam + 'px;height:' + tam + 'px">' + n + '</div>', iconSize: [tam, tam], iconAnchor: [tam / 2, tam / 2] }) })
+      .bindPopup('<b>' + n + ' — ' + esc(p.titulo) + '</b><br>' + (p.codigos.length > 1 ? '<b>' + p.codigos.length + ' PACOTES</b><br>' : '') + listaPacotes(p).map(esc).join('<br>'))
+      .addTo(camada);
+  });
+  if (inicio) L.marker([inicio.lat, inicio.lon], { icon: L.divIcon({ className: '', html: '<div class="pino voce" style="width:22px;height:22px">●</div>', iconSize: [22, 22], iconAnchor: [11, 11] }) }).bindPopup('Você').addTo(camada);
+  let km_ = 0; for (let i = 1; i < linha.length; i++) km_ += km({ lat: linha[i-1][0], lon: linha[i-1][1] }, { lat: linha[i][0], lon: linha[i][1] });
+  const pac = abertas.reduce((s, k) => s + g[k].codigos.length, 0);
+  $('mapaResumo').textContent = abertas.length + ' paradas · ' + pac + ' pacotes · ~' + km_.toFixed(1) + ' km';
+  const pts = linha.length ? linha : lista.map(k => [g[k].lat, g[k].lon]);
+  if (pts.length) mapa.fitBounds(pts, { padding: [30, 30] });
+}
+async function abrirMapa(refazer) {
+  if (!Object.keys(paradas()).length) return avisar('semlista', 'Carregue a planilha da rota primeiro');
+  if (refazer || !ordem.length) await montarRota();
+  $('mapaTela').classList.add('aberta');
+  setTimeout(() => { try { desenharMapa(); mapa && mapa.invalidateSize(); if (mapa) desenharMapa(); } catch (e) { $('mapaResumo').textContent = 'Não consegui mostrar o mapa. A lista da rota funciona normal.'; } }, 50);
+}
+$('verMapa').onclick = () => abrirMapa(false);
+$('refazerMapa').onclick = () => abrirMapa(true);
+$('fecharMapa').onclick = () => $('mapaTela').classList.remove('aberta');
+$('comecar').onclick = async () => {
+  $('mapaTela').classList.remove('aberta');
+  $('paradas').scrollIntoView({ behavior: 'smooth' });
+  if (window.Capacitor?.Plugins?.Radar && !radarLigado) await $('radar').onclick();
+};
+
+// Radar: bolinha flutuante + aviso grande quando passar perto de uma entrega (só no APK)
+const Radar = window.Capacitor?.Plugins?.Radar;
+let radarLigado = false;
+function paradasRadar() {
+  const numeros = {}; ordem.forEach((k, i) => numeros[k] = i + 1);
+  return Object.values(paradas()).filter(p => !resolvida(p.k)).map(p => ({
+    k: p.k, lat: p.lat, lon: p.lon,
+    texto: (numeros[p.k] ? 'Nº ' + numeros[p.k] + '  ·  ' : '') + (p.codigos.length > 1 ? p.codigos.length + ' PACOTES AQUI\n' + listaPacotes(p).join('\n').toUpperCase() : (etiqueta(p) ? etiqueta(p).toUpperCase() : '')) + '\n' + p.titulo + (complementos(p) ? '\n' + complementos(p) : '')
+  }));
+}
+async function enviarRadar() {
+  const lista = paradasRadar();
+  if (!lista.length) { avisar('semlista', 'Carregue a planilha da rota primeiro'); return false; }
+  try {
+    await Radar.iniciar({ paradas: lista, raio: Number($('raio').value) || 25 });
+    return true;
+  } catch (e) {
+    const m = String(e.message || e);
+    avisar('semlista', m.includes('PERMISSAO_LOCAL') ? 'Permita a localização e toque em "Ligar radar" de novo'
+      : m.includes('PERMISSAO_SOBREPOR') ? 'Ative "Sobrepor a outros apps" para o Bipar pacotes, volte e toque em "Ligar radar" de novo'
+      : 'Radar não ligou: ' + m);
+    return false;
+  }
+}
+function botaoRadar() {
+  $('radar').textContent = radarLigado ? '📡 Radar ligado' : '📡 Ligar radar';
+  $('radar').className = 'full ' + (radarLigado ? 'prim' : 'sec');
+  $('radar').style.background = radarLigado ? 'var(--verde)' : ''; $('radar').style.borderColor = radarLigado ? 'var(--verde)' : '';
+}
+botaoRadar();
+
+// Guia da bateria: passos conforme a marca do celular
+const PASSOS = {
+  xiaomi: ['Toque no botão 1 e escolha "Permitir".', 'Toque no botão 2 → "Economia de bateria" → <b>"Sem restrições"</b>.', 'Ainda nos ajustes do app, ative <b>"Início automático"</b>.', 'Na tela de apps recentes, segure o Bipar pacotes e toque no <b>cadeado</b>.'],
+  samsung: ['Toque no botão 1 e escolha "Permitir".', 'Toque no botão 2 → "Bateria" → <b>"Sem restrições"</b>.', 'Em Ajustes → Bateria → "Limites de uso em segundo plano", tire o Bipar pacotes de "Apps em suspensão".'],
+  motorola: ['Toque no botão 1 e escolha "Permitir".', 'Toque no botão 2 → "Bateria" → <b>"Sem restrições"</b> (ou "Não otimizar").'],
+  outro: ['Toque no botão 1 e escolha "Permitir".', 'Toque no botão 2 → "Bateria" → <b>"Sem restrições"</b> (ou "Não otimizar").']
+};
+async function mostrarGuia(forcar) {
+  if (!Radar) return;
+  let b = { liberada: false, fabricante: '' };
+  try { b = await Radar.bateria(); } catch (e) {}
+  // Mostra sempre até o entregador tocar em "Já fiz" (Xiaomi e outros matam o app mesmo com a bateria liberada)
+  if (!forcar && localStorage.getItem('guiaOk')) return;
+  const f = /xiaomi|redmi|poco/.test(b.fabricante) ? 'xiaomi' : /samsung/.test(b.fabricante) ? 'samsung' : /motorola|lenovo/.test(b.fabricante) ? 'motorola' : 'outro';
+  $('passosBateria').innerHTML = PASSOS[f].map(p => '<li>' + p + '</li>').join('');
+  $('btBateria').textContent = b.liberada ? '1. Bateria já liberada ✔' : '1. Liberar bateria (tocar em "Permitir")';
+  $('guiaBateria').style.display = 'block';
+}
+$('btBateria').onclick = () => Radar && Radar.pedirBateria();
+$('btAjustes').onclick = () => Radar && Radar.ajustesApp();
+$('btGuiaOk').onclick = () => { localStorage.setItem('guiaOk', '1'); $('guiaBateria').style.display = 'none'; };
+
+$('radar').onclick = async () => {
+  try {
+    if (!Radar) return avisar('semlista', 'O radar só funciona no app instalado (APK)');
+    if (radarLigado) { localStorage.removeItem('radarQuer'); try { await Radar.parar(); } catch (e) {} radarLigado = false; botaoRadar(); return avisar('', 'Radar desligado'); }
+    if (await enviarRadar()) {
+      // confere se ligou de verdade
+      await new Promise(r => setTimeout(r, 800));
+      const st = await Radar.ligado().catch(() => ({ ligado: false, erro: 'sem resposta' }));
+      if (!st.ligado) { try { await Radar.esquecer(); } catch (e) {} }
+      if (!st.ligado) return avisar('fora', 'Radar não ligou: ' + (st.erro || 'tente de novo'));
+      radarLigado = true; localStorage.setItem('radarQuer', '1'); botaoRadar();
+      avisar('dentro', 'Radar ligado: pode abrir o Waze, a bolinha fica por cima');
+      mostrarGuia(false);
+    }
+  } catch (e) { avisar('fora', 'Radar não ligou. O resto do app continua normal.'); }
+};
+$('raio').onchange = () => { if (radarLigado) enviarRadar(); };
+// Ao voltar para o app: se o celular desligou o radar, avisa e mostra como liberar
+async function conferirRadar() {
+  if (!Radar) return;
+  try {
+    const st = await Radar.ligado();
+    radarLigado = st.ligado; botaoRadar();
+    if (radarLigado) enviarRadar();
+    else if (st.quer) {
+      try { await Radar.esquecer(); } catch (e) {}
+      avisar('fora', 'O CELULAR DESLIGOU O RADAR' + (st.erro ? ' (' + st.erro + ')' : '') + '. Toque em "Ligar radar" de novo e siga os passos abaixo para não acontecer mais.');
+      tocar('fora');
+      mostrarGuia(true);
+    }
+  } catch (e) {}
+}
+conferirRadar();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) conferirRadar(); });
+document.querySelectorAll('input[name=nav]').forEach(r => {
+  r.checked = r.value === (localStorage.getItem('nav') || 'waze');
+  r.onchange = () => localStorage.setItem('nav', r.value);
+});
+try { migrarChaves(); } catch (e) {}
+desenharRota();
+
+$('arquivo').onchange = async e => {
+  const arq = e.target.files[0];
+  if (!arq) return;
+  try {
+    const wb = XLSX.read(await arq.arrayBuffer());
+    const linhas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+    const num = v => { const n = parseFloat(String(v).replace(',', '.')); return Number.isFinite(n) && n !== 0 ? n : null; };
+    const nova = {};
+    for (const l of linhas) {
+      const codigo = String(l['SPX TN'] || '').trim().toUpperCase();
+      if (!codigo) continue;
+      const lat = num(l['Latitude']), lon = num(l['Longitude']);
+      nova[codigo] = {
+        cep: String(l['Zipcode/Postal code'] || '').replace(/\D/g, ''),
+        endereco: l['Destination Address'], bairro: l['Bairro'], parada: l['Stop'], ordem: l['Sequence'],
+        lat: lon === null ? null : lat, lon: lat === null ? null : lon
+      };
+    }
+    if (!Object.keys(nova).length) return avisar('fora', 'Não achei a coluna "SPX TN" nessa planilha');
+    rota = nova;
+    ordem = []; entregues = []; naoEnt = {}; organizados = []; localStorage.setItem('organizados', '[]'); salvarRota(); desenharRota();
+    Object.values(nova).forEach(p => { if (p.cep.length === 8 && p.lat !== null) memoria[p.cep] = { bairro: bairro(p), lat: p.lat, lon: p.lon }; });
+    localStorage.setItem('memoria', JSON.stringify(memoria));
+    const sel = regioesDoDia();
+    if (sel.length === 1) {
+      Object.values(nova).forEach(p => { if (p.cep.length === 8 && !regiaoDe(p.cep)) memReg[p.cep] = sel[0]; });
+      localStorage.setItem('memReg', JSON.stringify(memReg));
+    }
+    salvar(); desenhar();
+    const fora = bipados.filter(c => situacao(c).tipo === 'fora').length;
+    const falta = Object.keys(rota).filter(c => !bipados.includes(c)).length;
+    const msg = fora + ' fora de rota · ' + falta + ' faltando bipar';
+    avisar(fora || falta ? 'fora' : 'dentro', msg);
+    // Já abre o mapa com a rota montada; o resumo da conferência continua no aviso
+    await abrirMapa(true);
+    avisar(fora || falta ? 'fora' : 'dentro', msg);
+  } catch (err) {
+    avisar('fora', 'Não consegui abrir a planilha');
+  }
+};
+
+let ultimo = '', visto = 0, leitor;
+let cameraLigada = false;
+$('camera').onclick = async () => {
+  if (leitor) return;
+  cameraLigada = true;
+  audio ||= new (window.AudioContext || window.webkitAudioContext)();
+  if ($('lercep').checked) prepararOcr();
+  leitor = new Html5Qrcode('leitor');
+  try {
+    await leitor.start({ facingMode: 'environment' }, { fps: 10, videoConstraints: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } }, texto => {
+      // A câmera lê o mesmo código várias vezes seguidas: só conta de novo depois de sair da tela
+      const novo = texto !== ultimo || Date.now() - visto > 2500;
+      ultimo = texto; visto = Date.now();
+      if (novo) registrar(texto);
+    });
+    if (!$('mira')) $('leitor').insertAdjacentHTML('beforeend', '<div id="mira"></div>');
+  } catch (err) {
+    leitor = null;
+    avisar('fora', 'Câmera não abriu. Precisa de endereço https e permissão.');
+  }
+};
+
+$('fechar').onclick = async () => {
+  cameraLigada = false; pendente = null;
+  if (leitor) { const l = leitor; leitor = null; try { await l.stop(); l.clear(); } catch (e) {} }
+  avisar('', 'Câmera fechada');
+};
+
+// Ao trocar para a Shopee a câmera é liberada; ao voltar, religa sozinha
+document.addEventListener('visibilitychange', async () => {
+  if (!cameraLigada) return;
+  if (document.hidden) {
+    if (leitor) { const l = leitor; leitor = null; try { await l.stop(); l.clear(); } catch (e) {} }
+  } else if (!leitor) {
+    ultimo = '';
+    $('camera').onclick();
+  }
+});$('manual').onkeydown = e => {
+  if (e.key === 'Enter' && e.target.value.trim()) { registrar(e.target.value.trim()); e.target.value = ''; }
+};
+$('desfazer').onclick = () => { delete ceps[bipados.pop()]; pendente = null; ultimo = ''; salvar(); desenhar(); avisar('', 'Último removido'); };
+$('nova').onclick = () => {
+  if (confirm('Zerar a contagem e a planilha para começar outra rota?')) { bipados = []; rota = {}; ceps = {}; pendente = null; localStorage.removeItem('ceps'); ultimo = ''; $('arquivo').value = ''; ordem = []; entregues = []; naoEnt = {}; organizados = []; localStorage.setItem('organizados', '[]'); salvarRota(); desenharRota(); salvar(); desenhar(); avisar('', 'Contagem zerada'); }
+};
+$('lercep').onchange = () => { pendente = null; };
+$('limite').onchange = desenhar;
+desenhar();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
