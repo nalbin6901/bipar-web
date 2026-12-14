@@ -636,6 +636,7 @@ function comecarRota() {
   if (window.Capacitor?.Plugins?.Radar && !radarLigado) $('radar').onclick();
 }
 function aba(n) {
+  localStorage.setItem('abaAtual', n);
   ['Bipar', 'Rota', 'Bag'].forEach(x => { $('aba' + x).classList.toggle('on', x === n); $('tab' + x).classList.toggle('on', x === n); });
   if (n === 'Rota') { desenharRota(); setTimeout(() => { try { desenharMapa(); mapa && mapa.invalidateSize(); if (mapa) desenharMapa(); } catch (e) { $('mapaResumo').textContent = 'Sem mapa (internet). A lista funciona.'; } }, 60); }
   if (n !== 'Bipar' && !modoOrganizar && typeof leitor !== 'undefined' && leitor) $('fechar').onclick();
@@ -662,7 +663,7 @@ function desenharRota() {
   const prox = rotaIniciada ? abertas[0] : null;
   $('proxima').innerHTML = cartao();
   function cartao() {
-    if (!lista.length) return '<div class="card" style="text-align:center"><b>Nenhuma rota ainda.</b><br><span class="dica">Carregue a planilha na aba 📷 Bipar.</span></div>';
+    if (!lista.length) return '<div class="card" style="text-align:center"><b style="font-size:19px">Nenhuma rota ainda</b><button class="full prim" style="font-size:20px;padding:16px" onclick="$(\'arquivo\').click()">📄 Carregar planilha da rota</button><div class="dica">Não precisa bipar antes: é só carregar a planilha da Shopee.</div></div>';
     if (!rotaIniciada) return '<div class="card" style="text-align:center"><div class="rot">ROTA PRONTA</div><div style="font-size:20px;font-weight:900;margin:6px 0">' + abertas.length + ' paradas · ' + abertas.reduce((s, k) => s + g[k].codigos.length, 0) + ' pacotes</div>' +
       '<button class="full prim" style="font-size:22px;padding:16px" onclick="comecarRota()">▶ Começar rota</button></div>';
     if (!prox) return '<div class="card" style="text-align:center;border-color:var(--verde);background:#f1faf4"><div style="font-size:40px">🎉</div><b style="font-size:20px">Rota terminada!</b>' + (nao.length ? '<br>' + pacNao + ' pacote(s) voltam para a base.' : '') + '</div>';
@@ -980,6 +981,8 @@ $('lercep').onchange = () => { pendente = null; };
 $('limite').onchange = desenhar;
 desenhar();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+// abre na última aba usada (quem não bipa vai direto para a Rota)
+try { const ab = localStorage.getItem('abaAtual'); if (ab && ab !== 'Bipar') aba(ab); } catch (e) {}
 </script>
 </body>
 </html>
