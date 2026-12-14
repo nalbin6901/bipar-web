@@ -80,10 +80,36 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
-  #mapaTela{display:none;position:fixed;inset:0;z-index:1000;background:#fff;flex-direction:column}
-  #mapaTela.aberta{display:flex}
-  #mapa{flex:1}
-  #mapaRodape{padding:10px 12px 14px;box-shadow:0 -2px 8px rgba(0,0,0,.15);background:#fff}
+  body{padding-bottom:76px}
+  .aba{display:none}.aba.on{display:block}
+  #abaRota.on{display:flex}
+  #abaRota{position:fixed;top:0;left:0;right:0;bottom:66px;z-index:400;flex-direction:column;background:var(--fundo)}
+  #mapaWrap{position:relative;height:42vh;flex:none}
+  #mapa{position:absolute;inset:0}
+  #mapaResumo{position:absolute;right:10px;top:10px;z-index:500;background:#fff;border-radius:20px;padding:7px 12px;font-weight:800;font-size:14px;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+  #mapaResumo:empty{display:none}
+  #folha{flex:1;overflow:auto;background:#fff;border-radius:20px 20px 0 0;margin-top:-18px;position:relative;z-index:450;padding:6px 14px 20px;box-shadow:0 -4px 14px rgba(0,0,0,.12)}
+  .alca{width:42px;height:5px;border-radius:3px;background:#d4d6dc;margin:4px auto 10px}
+  .barra{height:8px;background:#eceef2;border-radius:4px;overflow:hidden}
+  #progresso{height:100%;width:0;background:var(--verde);transition:width .3s}
+  #folha #rotaInfo{background:none;padding:6px 0 0;font-size:14px;color:var(--suave)}
+  .subtit{font-size:13px;font-weight:800;color:var(--suave);text-transform:uppercase;letter-spacing:.6px;margin:16px 0 8px}
+  #proxima{margin-top:10px}
+  .card{border:2px solid var(--laranja);border-radius:18px;padding:14px;background:#fff8f5}
+  .card .rot{font-size:12px;font-weight:900;color:var(--laranja);letter-spacing:.8px}
+  .card .num{display:inline-flex;align-items:center;justify-content:center;min-width:38px;height:38px;border-radius:50%;background:var(--laranja);color:#fff;font-weight:900;font-size:18px;margin-right:8px;vertical-align:middle}
+  .card .end{font-size:21px;font-weight:900;vertical-align:middle}
+  .card .nav{width:100%;margin-top:12px;font-size:20px;padding:15px;background:#2f6fde;border-color:#2f6fde;color:#fff;font-weight:800}
+  .bt-ok{background:var(--verde)!important;border-color:var(--verde)!important;color:#fff!important;font-weight:800}
+  .bt-nao{background:#fff!important;border-color:var(--vermelho)!important;color:var(--vermelho)!important;font-weight:800}
+  #paradas li.comp{display:flex;gap:10px;align-items:center;padding:10px;margin-bottom:8px}
+  .bola{flex:none;width:32px;height:32px;border-radius:50%;background:#2f6fde;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:14px}
+  li.dentro .bola{background:#9e9e9e}li.fora .bola{background:var(--vermelho)}
+  #abas{position:fixed;left:0;right:0;bottom:0;height:66px;display:flex;background:#fff;box-shadow:0 -2px 10px rgba(0,0,0,.1);z-index:800}
+  #abas button{flex:1;border:0;border-radius:0;background:none;font-size:13px;font-weight:700;color:var(--suave);padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:2px}
+  #abas button span{font-size:22px;filter:grayscale(1);opacity:.6}
+  #abas button.on{color:var(--laranja)}#abas button.on span{filter:none;opacity:1}
+  .pino.prox{background:var(--laranja);transform:scale(1.35);z-index:1000}
   .pino{background:#2f6fde;color:#fff;border:2px solid #fff;border-radius:50%;font:700 13px system-ui;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.5)}
   .pino.ok{background:#9e9e9e}.pino.nao{background:#b3261e}
   .pino.voce{background:#ee4d2d}
@@ -93,6 +119,7 @@
 
 <div class="topo"><div class="logo">📦</div><h1>Bipar pacotes</h1></div>
 <div class="conteudo">
+<div id="abaBipar" class="aba on">
 
 <div id="aviso">Pode bipar</div>
 
@@ -130,54 +157,53 @@
   <details class="lista" style="margin-top:8px"><summary style="font-size:15px;color:var(--suave)">📋 Ver conferência da planilha</summary><div id="rotaResumo" style="margin-top:8px"></div></details>
 </div>
 
-<div class="box">
-  <div class="titulo">🛵 Rota de entrega</div>
-  <button id="verMapa" class="full prim" style="margin-top:0">🗺️ Ver rota no mapa</button>
-  <div class="linha2">
-    <button id="montar" class="full sec">🔄 Refazer daqui</button>
-    <button id="radar" class="full sec">Ligar radar de entregas</button>
-  </div>
-  <div class="dica" style="margin-top:10px">Abrir o caminho no:</div>
-  <div class="seg">
-    <label><input type="radio" name="nav" value="waze"> Waze</label>
-    <label><input type="radio" name="nav" value="maps"> Maps</label>
-    <label><input type="radio" name="nav" value="perguntar"> Perguntar</label>
-  </div>
-  <details>
-    <summary>Ajustes do radar</summary>
-    <label style="display:block;margin-top:8px">Avisar a <input type="number" id="raio" value="25" min="10" step="5" style="width:80px"> metros da entrega</label>
-    <div class="dica">Só avisa com GPS preciso e quando você já está bem perto (na rua da entrega). Raio maior avisa antes, mas pode pegar a rua do lado.</div>
-  </details>
-  <div id="guiaBateria" style="display:none;margin-top:10px;padding:12px;border-radius:12px;background:#fff6e8;border:1.5px solid #f0b45a">
-    <b>⚠️ O celular pode desligar o radar sozinho</b> para economizar bateria. Aí a bolinha some e ele para de avisar.<br>
-    <b>Para não acontecer:</b>
-    <ol id="passosBateria" style="padding-left:20px;margin:6px 0"></ol>
-    <button id="btBateria" class="full">1. Liberar bateria (tocar em "Permitir")</button>
-    <button id="btAjustes" class="full">2. Abrir ajustes do app</button>
-    <button id="btGuiaOk" class="full">Já fiz, fechar</button>
-  </div>
-  <div id="rotaInfo" style="margin-top:8px"></div>
-  <ul id="paradas" style="margin-top:8px"></ul>
-</div>
+<div class="box"><details class="lista" open><summary>✅ Bipados</summary><ul id="lista" style="margin-top:10px"></ul></details></div>
+<div class="box"><details class="lista"><summary>⏳ Faltam bipar</summary><ul id="faltam" style="margin-top:10px"></ul></details></div>
+</div><!-- fim abaBipar -->
 
-<div id="mapaTela">
-  <div id="mapa"></div>
-  <div id="mapaRodape">
-    <div id="mapaResumo" style="font-size:18px;font-weight:700;margin-bottom:8px"></div>
-    <button id="comecar" class="full prim" style="font-size:22px;margin-top:0;padding:16px">▶ Começar</button>
-    <div style="display:flex;gap:8px">
-      <button id="refazerMapa" class="full" style="flex:1">Refazer daqui</button>
-      <button id="fecharMapa" class="full" style="flex:1">Fechar</button>
+<div id="abaRota" class="aba">
+  <div id="mapaWrap"><div id="mapa"></div><div id="mapaResumo"></div></div>
+  <div id="folha">
+    <div class="alca"></div>
+    <div class="barra"><div id="progresso"></div></div>
+    <div id="rotaInfo"></div>
+    <div id="proxima"></div>
+    <div class="linha2">
+      <button id="radar" class="full sec">📡 Ligar radar</button>
+      <button id="montar" class="full sec">🔄 Refazer daqui</button>
     </div>
+    <div id="guiaBateria" style="display:none;margin-top:10px;padding:12px;border-radius:12px;background:#fff6e8;border:1.5px solid #f0b45a">
+      <b>⚠️ O celular pode desligar o radar sozinho</b> para economizar bateria. Aí a bolinha some e ele para de avisar.<br>
+      <b>Para não acontecer:</b>
+      <ol id="passosBateria" style="padding-left:20px;margin:6px 0"></ol>
+      <button id="btBateria" class="full">1. Liberar bateria (tocar em "Permitir")</button>
+      <button id="btAjustes" class="full">2. Abrir ajustes do app</button>
+      <button id="btGuiaOk" class="full">Já fiz, fechar</button>
+    </div>
+    <div class="subtit">Próximas paradas</div>
+    <ul id="paradas"></ul>
+    <details>
+      <summary>Ajustes da rota</summary>
+      <div class="dica">Abrir o caminho no:</div>
+      <div class="seg">
+        <label><input type="radio" name="nav" value="waze"> Waze</label>
+        <label><input type="radio" name="nav" value="maps"> Maps</label>
+        <label><input type="radio" name="nav" value="perguntar"> Perguntar</label>
+      </div>
+      <label style="display:block;margin-top:10px">Radar avisa a <input type="number" id="raio" value="25" min="10" step="5" style="width:80px"> metros</label>
+      <div class="dica">Só avisa com GPS preciso e quando você já está bem perto (na rua da entrega).</div>
+    </details>
   </div>
 </div>
 
+<div id="abaBag" class="aba">
 <div class="box">
   <div class="titulo">🎒 Organizar a bag <small>últimos embaixo, primeiros em cima</small></div>
   <button id="btOrganizar" class="full prim" style="margin-top:0">Começar a organizar</button>
-  <div class="dica">Ligue a câmera e bipe cada pacote: o app mostra o número dele na rota e se vai embaixo, no meio ou em cima. Escreva o número no pacote.</div>
+  <div class="dica">A câmera abre: bipe cada pacote e o app mostra o número dele na rota e se vai embaixo, no meio ou em cima. Escreva o número no pacote.</div>
   <div id="orgInfo" style="margin-top:8px;font-weight:700"></div>
-  <details class="lista" style="margin-top:8px"><summary style="font-size:15px;color:var(--suave)">📋 Ordem para colocar (do fundo para o topo)</summary><ul id="orgLista" style="margin-top:8px"></ul></details>
+  <details class="lista" open style="margin-top:8px"><summary style="font-size:15px;color:var(--suave)">📋 Ordem para colocar (do fundo para o topo)</summary><ul id="orgLista" style="margin-top:8px"></ul></details>
+</div>
 </div>
 
 <div id="orgTela" style="display:none;position:fixed;inset:0;z-index:900;background:rgba(0,0,0,.55);align-items:flex-end" onclick="fecharOrg()">
@@ -191,10 +217,13 @@
   </div>
 </div>
 
-<div class="box"><details class="lista" open><summary>✅ Bipados</summary><ul id="lista" style="margin-top:10px"></ul></details></div>
-<div class="box"><details class="lista"><summary>⏳ Faltam bipar</summary><ul id="faltam" style="margin-top:10px"></ul></details></div>
-
 </div>
+
+<nav id="abas">
+  <button id="tabBipar" class="on" onclick="aba('Bipar')"><span>📷</span>Bipar</button>
+  <button id="tabRota" onclick="aba('Rota')"><span>🗺️</span>Rota</button>
+  <button id="tabBag" onclick="aba('Bag')"><span>🎒</span>Bag</button>
+</nav>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -600,7 +629,18 @@ function entregar(k) {
 }
 // Não entregue: escolhe o motivo; a parada sai do radar e do mapa e vai para "voltam para a base"
 const MOTIVOS = ['Cliente ausente', 'Endereço não encontrado', 'Recusado', 'Área de risco / sem acesso', 'Outro'];
-let escolhendo = null;
+let escolhendo = null, expandida = null, rotaIniciada = localStorage.getItem('rotaIniciada') === '1';
+function expandir(k) { expandida = k; desenharRota(); }
+function comecarRota() {
+  rotaIniciada = true; localStorage.setItem('rotaIniciada', '1'); desenharRota(); if (mapa) desenharMapa();
+  if (window.Capacitor?.Plugins?.Radar && !radarLigado) $('radar').onclick();
+}
+function aba(n) {
+  ['Bipar', 'Rota', 'Bag'].forEach(x => { $('aba' + x).classList.toggle('on', x === n); $('tab' + x).classList.toggle('on', x === n); });
+  if (n === 'Rota') { desenharRota(); setTimeout(() => { try { desenharMapa(); mapa && mapa.invalidateSize(); if (mapa) desenharMapa(); } catch (e) { $('mapaResumo').textContent = 'Sem mapa (internet). A lista funciona.'; } }, 60); }
+  if (n !== 'Bipar' && !modoOrganizar && typeof leitor !== 'undefined' && leitor) $('fechar').onclick();
+  window.scrollTo(0, 0);
+}
 function naoEntregar(k) { escolhendo = escolhendo === k ? null : k; desenharRota(); }
 function marcarNao(k, i) {
   naoEnt[k] = MOTIVOS[i]; entregues = entregues.filter(x => x !== k); escolhendo = null;
@@ -618,13 +658,31 @@ function desenharRota() {
   const abertas = lista.filter(k => !resolvida(k)), feitas = lista.filter(k => entregues.includes(k)), nao = lista.filter(k => naoEnt[k] && !entregues.includes(k));
   const pacNao = nao.reduce((s, k) => s + g[k].codigos.length, 0);
   $('rotaInfo').innerHTML = lista.length ? ('<b>' + feitas.length + '</b> entregues · <b style="color:#b3261e">' + nao.length + '</b> não entregues · <b>' + abertas.length + '</b> faltam') : '';
-  const titulo = t => '<li style="border:0;background:none;font-weight:700;font-size:17px;padding:10px 0 4px">' + t + '</li>';
-  $('paradas').innerHTML = abertas.map(k => item(k)).join('') +
+  $('progresso').style.width = lista.length ? (100 * (lista.length - abertas.length) / lista.length) + '%' : '0';
+  const prox = rotaIniciada ? abertas[0] : null;
+  $('proxima').innerHTML = cartao();
+  function cartao() {
+    if (!lista.length) return '<div class="card" style="text-align:center"><b>Nenhuma rota ainda.</b><br><span class="dica">Carregue a planilha na aba 📷 Bipar.</span></div>';
+    if (!rotaIniciada) return '<div class="card" style="text-align:center"><div class="rot">ROTA PRONTA</div><div style="font-size:20px;font-weight:900;margin:6px 0">' + abertas.length + ' paradas · ' + abertas.reduce((s, k) => s + g[k].codigos.length, 0) + ' pacotes</div>' +
+      '<button class="full prim" style="font-size:22px;padding:16px" onclick="comecarRota()">▶ Começar rota</button></div>';
+    if (!prox) return '<div class="card" style="text-align:center;border-color:var(--verde);background:#f1faf4"><div style="font-size:40px">🎉</div><b style="font-size:20px">Rota terminada!</b>' + (nao.length ? '<br>' + pacNao + ' pacote(s) voltam para a base.' : '') + '</div>';
+    const p = g[prox];
+    return '<div class="card"><div class="rot">PRÓXIMA PARADA</div><div style="margin-top:6px"><span class="num">' + (lista.indexOf(prox) + 1) + '</span><span class="end">' + esc(p.titulo) + '</span></div>' +
+      (complementos(p) ? '<div style="color:#555;margin-top:4px">' + esc(complementos(p)) + '</div>' : '') + blocoPacotes(p) +
+      '<button class="nav" onclick="irPara(\'' + prox + '\')">➤ Navegar</button>' +
+      '<button class="full leve" onclick="verRua(\'' + prox + '\')">👁 Ver foto da rua</button>' +
+      '<div class="linha2"><button class="full bt-ok" onclick="entregar(\'' + prox + '\')">✓ Entregue</button><button class="full bt-nao" onclick="naoEntregar(\'' + prox + '\')">✗ Não entregue</button></div>' +
+      (escolhendo === prox ? '<div style="margin-top:6px">Motivo:' + MOTIVOS.map((m, i) => '<button onclick="marcarNao(\'' + prox + '\',' + i + ')" class="full" style="font-size:16px;margin-top:4px">' + m + '</button>').join('') + '</div>' : '') + '</div>';
+  }
+  const titulo = t => '<li style="border:0;background:none;font-weight:800;font-size:13px;color:var(--suave);text-transform:uppercase;letter-spacing:.6px;padding:14px 0 4px">' + t + '</li>';
+  $('paradas').innerHTML = abertas.filter(k => k !== prox).map(k => item(k)).join('') +
     (nao.length ? titulo('❌ Não entregues — voltam para a base (' + pacNao + ' pacote' + (pacNao > 1 ? 's' : '') + ')') + nao.map(k => item(k)).join('') : '') +
     (feitas.length ? titulo('✅ Entregues') + feitas.map(k => item(k)).join('') : '');
   function item(k) {
     const p = g[k], ok = entregues.includes(k), mot = naoEnt[k];
     const fim = ok || mot;
+    if (expandida !== k) return '<li class="comp ' + (ok ? 'dentro' : mot ? 'fora' : '') + '" style="' + (fim ? 'opacity:.6' : '') + '" onclick="expandir(\'' + k + '\')"><span class="bola">' + (lista.indexOf(k) + 1) + '</span><div style="flex:1"><b>' + esc(p.titulo) + '</b>' +
+      '<div class="dica" style="margin:0">' + (p.codigos.length > 1 ? '<b style="color:var(--laranja)">' + p.codigos.length + ' pacotes</b> · ' : '') + (mot ? 'Motivo: ' + esc(mot) : esc(complementos(p) || '')) + '</div></div><span style="color:#bbb">›</span></li>';
     const botoes = fim
       ? '<br>' + (mot ? '<b style="color:#b3261e">Motivo: ' + esc(mot) + '</b><br>' : '') +
         '<button onclick="voltarParaRota(\'' + k + '\')" style="margin-top:6px;width:98%">Desfazer (volta para a rota)</button>'
@@ -633,7 +691,7 @@ function desenharRota() {
         '<br><button onclick="entregar(\'' + k + '\')" style="margin-top:6px;width:48%;background:#137333;color:#fff;font-weight:700">Entregue</button> ' +
         '<button onclick="naoEntregar(\'' + k + '\')" style="margin-top:6px;width:48%;background:#b3261e;color:#fff;font-weight:700">Não entregue</button>' +
         (escolhendo === k ? '<div style="margin-top:6px">Motivo:' + MOTIVOS.map((m, i) => '<button onclick="marcarNao(\'' + k + '\',' + i + ')" style="display:block;width:98%;margin-top:4px;font-size:16px">' + m + '</button>').join('') + '</div>' : '');
-    return '<li class="' + (ok ? 'dentro' : mot ? 'fora' : '') + '" style="' + (fim ? 'opacity:.6' : '') + '"><b style="font-size:20px">' + (lista.indexOf(k) + 1) + '</b> — <b style="font-size:20px">' + esc(p.titulo) + '</b>' +
+    return '<li class="' + (ok ? 'dentro' : mot ? 'fora' : '') + '" style="' + (fim ? 'opacity:.8' : '') + '"><div onclick="expandir(null)" style="float:right;color:#999;font-size:20px;padding:0 4px">✕</div><b style="font-size:20px">' + (lista.indexOf(k) + 1) + '</b> — <b style="font-size:20px">' + esc(p.titulo) + '</b>' +
       (complementos(p) ? '<br><span style="color:#555">' + esc(complementos(p)) + '</span>' : '') +
       blocoPacotes(p) +
       botoes + '</li>';
@@ -691,6 +749,7 @@ $('btOrganizar').onclick = async () => {
     modoOrganizar = true; pendente = null;
     $('btOrganizar').textContent = '✅ Terminar de organizar'; $('btOrganizar').className = 'full sec';
     avisar('dentro', 'Organizando: bipe cada pacote. Contagem pausada.');
+    aba('Bipar');
     if (!leitor) $('camera').onclick();
   } else {
     modoOrganizar = false;
@@ -716,10 +775,11 @@ function desenharMapa() {
   const abertas = lista.filter(k => !resolvida(k));
   const linha = (inicio ? [[inicio.lat, inicio.lon]] : []).concat(abertas.map(k => [g[k].lat, g[k].lon]));
   if (linha.length > 1) L.polyline(linha, { color: '#2f6fde', weight: 5, opacity: .8 }).addTo(camada);
+  const prox = rotaIniciada ? abertas[0] : null;
   lista.forEach(k => {
     const p = g[k], n = lista.indexOf(k) + 1, ok = entregues.includes(k), nao = !!naoEnt[k];
     const tam = n > 99 ? 32 : 26;
-    L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', html: '<div class="pino' + (ok ? ' ok' : nao ? ' nao' : '') + '" style="width:' + tam + 'px;height:' + tam + 'px">' + n + '</div>', iconSize: [tam, tam], iconAnchor: [tam / 2, tam / 2] }) })
+    L.marker([p.lat, p.lon], { zIndexOffset: k === prox ? 1000 : 0, icon: L.divIcon({ className: '', html: '<div class="pino' + (ok ? ' ok' : nao ? ' nao' : k === prox ? ' prox' : '') + '" style="width:' + tam + 'px;height:' + tam + 'px">' + n + '</div>', iconSize: [tam, tam], iconAnchor: [tam / 2, tam / 2] }) })
       .bindPopup('<b>' + n + ' — ' + esc(p.titulo) + '</b><br>' + (p.codigos.length > 1 ? '<b>' + p.codigos.length + ' PACOTES</b><br>' : '') + listaPacotes(p).map(esc).join('<br>'))
       .addTo(camada);
   });
@@ -728,22 +788,14 @@ function desenharMapa() {
   const pac = abertas.reduce((s, k) => s + g[k].codigos.length, 0);
   $('mapaResumo').textContent = abertas.length + ' paradas · ' + pac + ' pacotes · ~' + km_.toFixed(1) + ' km';
   const pts = linha.length ? linha : lista.map(k => [g[k].lat, g[k].lon]);
-  if (pts.length) mapa.fitBounds(pts, { padding: [30, 30] });
+  if (prox) mapa.setView([g[prox].lat, g[prox].lon], 16);
+  else if (pts.length) mapa.fitBounds(pts, { padding: [30, 30] });
 }
 async function abrirMapa(refazer) {
   if (!Object.keys(paradas()).length) return avisar('semlista', 'Carregue a planilha da rota primeiro');
   if (refazer || !ordem.length) await montarRota();
-  $('mapaTela').classList.add('aberta');
-  setTimeout(() => { try { desenharMapa(); mapa && mapa.invalidateSize(); if (mapa) desenharMapa(); } catch (e) { $('mapaResumo').textContent = 'Não consegui mostrar o mapa. A lista da rota funciona normal.'; } }, 50);
+  aba('Rota');
 }
-$('verMapa').onclick = () => abrirMapa(false);
-$('refazerMapa').onclick = () => abrirMapa(true);
-$('fecharMapa').onclick = () => $('mapaTela').classList.remove('aberta');
-$('comecar').onclick = async () => {
-  $('mapaTela').classList.remove('aberta');
-  $('paradas').scrollIntoView({ behavior: 'smooth' });
-  if (window.Capacitor?.Plugins?.Radar && !radarLigado) await $('radar').onclick();
-};
 
 // Radar: bolinha flutuante + aviso grande quando passar perto de uma entrega (só no APK)
 const Radar = window.Capacitor?.Plugins?.Radar;
@@ -859,7 +911,7 @@ $('arquivo').onchange = async e => {
     }
     if (!Object.keys(nova).length) return avisar('fora', 'Não achei a coluna "SPX TN" nessa planilha');
     rota = nova;
-    ordem = []; entregues = []; naoEnt = {}; organizados = []; localStorage.setItem('organizados', '[]'); salvarRota(); desenharRota();
+    ordem = []; entregues = []; naoEnt = {}; organizados = []; rotaIniciada = false; localStorage.removeItem('rotaIniciada'); localStorage.setItem('organizados', '[]'); salvarRota(); desenharRota();
     Object.values(nova).forEach(p => { if (p.cep.length === 8 && p.lat !== null) memoria[p.cep] = { bairro: bairro(p), lat: p.lat, lon: p.lon }; });
     localStorage.setItem('memoria', JSON.stringify(memoria));
     const sel = regioesDoDia();
@@ -922,7 +974,7 @@ document.addEventListener('visibilitychange', async () => {
 };
 $('desfazer').onclick = () => { delete ceps[bipados.pop()]; pendente = null; ultimo = ''; salvar(); desenhar(); avisar('', 'Último removido'); };
 $('nova').onclick = () => {
-  if (confirm('Zerar a contagem e a planilha para começar outra rota?')) { bipados = []; rota = {}; ceps = {}; pendente = null; localStorage.removeItem('ceps'); ultimo = ''; $('arquivo').value = ''; ordem = []; entregues = []; naoEnt = {}; organizados = []; localStorage.setItem('organizados', '[]'); salvarRota(); desenharRota(); salvar(); desenhar(); avisar('', 'Contagem zerada'); }
+  if (confirm('Zerar a contagem e a planilha para começar outra rota?')) { bipados = []; rota = {}; ceps = {}; pendente = null; localStorage.removeItem('ceps'); ultimo = ''; $('arquivo').value = ''; ordem = []; entregues = []; naoEnt = {}; organizados = []; rotaIniciada = false; localStorage.removeItem('rotaIniciada'); localStorage.setItem('organizados', '[]'); salvarRota(); desenharRota(); salvar(); desenhar(); avisar('', 'Contagem zerada'); }
 };
 $('lercep').onchange = () => { pendente = null; };
 $('limite').onchange = desenhar;
