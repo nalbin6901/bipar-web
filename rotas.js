@@ -1,15 +1,24 @@
-// Ordem da rota pela distância de RUA (com mão única), sem internet, usando o mapa guardado em ruas.js.
+// Ruas do DF inteiro. Ordem da rota pela distância de RUA (com mão única), sem internet, usando o mapa guardado em ruas.js.
 // Ponto longe de qualquer rua do mapa: usa linha reta x 1,4.
 (function () {
   let G = null;
   const MX = 110574, RAD = Math.PI / 180;
   const metros = (a, b) => { const x = (b.lon - a.lon) * 111320 * Math.cos((a.lat + b.lat) / 2 * RAD), y = (b.lat - a.lat) * MX; return Math.hypot(x, y); };
-  function grafo() {
+  // monta só o pedaço do mapa em volta da rota (o DF inteiro seria lento no celular)
+  function preparar(pts) {
+    const la = pts.map(p => p.lat * 1e5), lo = pts.map(p => p.lon * 1e5), m = 4500; // ~5 km de folga
+    const c = [Math.min(...la) - m, Math.max(...la) + m, Math.min(...lo) - m, Math.max(...lo) + m];
+    if (G && c[0] >= G.c[0] - m / 2 && c[1] <= G.c[1] + m / 2 && c[2] >= G.c[2] - m / 2 && c[3] <= G.c[3] + m / 2) return;
+    G = null; grafo(c);
+  }
+  function grafo(c) {
     if (G) return G;
     const id = new Map(), X = [], Y = [], viz = [], seg = [], grade = new Map();
     const fx = 111320 * Math.cos(15.9 * RAD) / 1e5, fy = MX / 1e5;
     const no = (la, lo) => { const k = la + ',' + lo; let i = id.get(k); if (i === undefined) { i = X.length; id.set(k, i); X.push(lo * fx); Y.push(la * fy); viz.push([]); } return i; };
     self.RUAS.split(';').forEach(l => {
+      const i1 = l.indexOf(' ', 2), i2 = l.indexOf(' ', i1 + 1), a0 = +l.slice(2, i1), o0 = +l.slice(i1 + 1, i2);
+      if (a0 < c[0] || a0 > c[1] || o0 < c[2] || o0 > c[3]) return;
       const v = l.split(' ').map(Number); let la = v[1], lo = v[2], u = no(la, lo);
       for (let i = 3; i < v.length; i += 2) {
         la += v[i]; lo += v[i + 1]; const w = no(la, lo); if (w === u) continue;
@@ -20,7 +29,7 @@
         u = w;
       }
     });
-    return G = { X, Y, viz, seg, grade, fx, fy };
+    return G = { X, Y, viz, seg, grade, fx, fy, c };
   }
   // ruas coladas no ponto (a mais perto e as que ficam até 12 m a mais)
   function encaixar(p) {
@@ -49,6 +58,7 @@
   function matriz(pts) {
     const reta = (a, b) => metros(a, b) * 1.4;
     if (!self.RUAS) return pts.map(a => pts.map(b => reta(a, b)));
+    preparar(pts);
     const g = grafo(), enc = pts.map(encaixar), alvos = new Set();
     enc.forEach(l => l.forEach(e => { alvos.add(g.seg[e.s][0]); alvos.add(g.seg[e.s][1]); }));
     return pts.map((a, i) => {

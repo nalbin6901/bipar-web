@@ -1,5 +1,5 @@
 // Guarda o app e as bibliotecas no celular para abrir sem internet
-const CACHE = 'bipar-v3';
+const CACHE = 'bipar-v4';
 const ARQUIVOS = [
   './', './index.html', './manifest.json', './ruas.js', './rotas.js', './icone-192.png', './icone-512.png',
   'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js',
@@ -22,7 +22,7 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || req.url.includes('viacep.com.br') || req.url.includes('tile.openstreetmap.org')) return;
-  const pagina = req.mode === 'navigate' || req.url.startsWith(self.registration.scope);
+  const pagina = !req.url.endsWith('/ruas.js') && (req.mode === 'navigate' || req.url.startsWith(self.registration.scope)); // ruas.js é grande: usa o guardado
   e.respondWith(pagina
     ? fetch(req).then(r => { const c = r.clone(); caches.open(CACHE).then(k => k.put(req, c)); return r; })
         .catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match('./index.html')))

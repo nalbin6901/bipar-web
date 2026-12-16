@@ -79,8 +79,8 @@
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="ruas.js"></script>
-<script src="rotas.js"></script>
+<script src="ruas.js" defer></script>
+<script src="rotas.js" defer></script>
 <style>
   body{padding-bottom:76px}
   .aba{display:none}.aba.on{display:block}
@@ -362,17 +362,28 @@ let memReg = {};
 try { memReg = JSON.parse(localStorage.getItem('memReg')) || {}; } catch (e) {}
 const NOMES_REG = ['Papuda', 'Vila Nova']; // Bela Vista, Crixá e outras: sempre fora de rota
 // Morro da Cruz e Residencial Vitória: sempre fora de rota (71693-5xx e 71693-7xx)
+// Outras regiões do DF, pelos 4 primeiros números do CEP (conferido nos Correios/ViaCEP em 16/12/2026)
+const FAIXAS_DF = [[7000,7063,'Asa Sul'],[7064,7065,'Cruzeiro'],[7066,7067,'Sudoeste / Octogonal'],[7068,7069,'Noroeste'],[7070,7079,'Asa Norte'],[7080,7082,'Vila Planalto'],[7083,7099,'Asa Norte'],
+  [7100,7119,'Guará'],[7120,7124,'SIA'],[7125,7139,'Estrutural'],[7150,7156,'Lago Norte / Varjão'],[7157,7158,'Paranoá'],[7159,7159,'Itapoã'],[7160,7167,'Lago Sul'],
+  [7170,7179,'N. Bandeirante / Candangolândia / Park Way'],[7180,7189,'Riacho Fundo I e II'],[7190,7199,'Águas Claras / Arniqueira'],[7200,7200,'Vicente Pires'],[7201,7219,'Taguatinga'],
+  [7220,7229,'Ceilândia / Sol Nascente'],[7230,7239,'Samambaia'],[7240,7249,'Gama'],[7250,7259,'Santa Maria'],[7260,7269,'Recanto das Emas'],[7270,7279,'Brazlândia'],[7300,7329,'Sobradinho / Fercal'],[7330,7349,'Planaltina']];
+const JB = 'Jardim Botânico';
+const REGIOES_DF = [...new Set(FAIXAS_DF.map(f => f[2])), JB].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+const regiaoDF = cep => { const n = Number(cep.slice(0, 4)), f = FAIXAS_DF.find(x => n >= x[0] && n <= x[1]); return f ? f[2] : 'Fora do DF'; };
 const FORA_SEMPRE = cep => /^716935|^716937/.test(cep) ? 'Morro da Cruz / Vitória' : null;
-const regiaoDe = cep => (/^716[89]/.test(cep) ? null : 'Outra cidade') || FORA_SEMPRE(cep) || (/^716932/.test(cep) ? 'João Cândido' : null) || (/^716940|^716933/.test(cep) ? 'Vila Nova' : null) || memReg[cep] || REGIOES.cep[cep] || REGIOES.pref[cep.slice(0,6)] || null;
+const regiaoDe = cep => (/^716[89]/.test(cep) ? null : regiaoDF(cep)) || FORA_SEMPRE(cep) || (/^716932/.test(cep) ? 'João Cândido' : null) || (/^716940|^716933/.test(cep) ? 'Vila Nova' : null) || memReg[cep] || REGIOES.cep[cep] || REGIOES.pref[cep.slice(0,6)] || null;
+function mostrarOutras() { const o = regioesDoDia().filter(n => !NOMES_REG.includes(n)); document.getElementById('outrasReg').textContent = o.length ? '✅ ' + o.join(', ') + ' (trocar)' : '➕ Outras regiões do DF'; }
 const regioesDoDia = () => [...document.querySelectorAll('#regioes input:checked')].map(i => i.value);
 function checarRegiao(codigo) {
   const sel = regioesDoDia();
   const cep = (rota[codigo] || ceps[codigo] || {}).cep;
-  const forcado = (ceps[codigo] || {}).forcado;
+  const forcado = !cep || /^716[89]/.test(cep) ? (ceps[codigo] || {}).forcado : null; // só vale em São Sebastião
   if (forcado) return { tipo: 'fora', texto: 'FORA DE ROTA: ' + forcado };
   if (!cep) return null;
   const reg = regiaoDe(cep);
-  if (reg && !NOMES_REG.includes(reg)) return { tipo: 'fora', texto: 'FORA DE ROTA: ' + (reg === 'Outra cidade' ? (nomesCep[cep] || 'fora de São Sebastião') : reg) };
+  if (reg && sel.includes(reg)) return { tipo: 'dentro', texto: reg };
+  if (sel.includes(JB) && /^7168/.test(cep) && (!reg || reg === 'Papuda')) return { tipo: 'dentro', texto: JB };
+  if (reg && !NOMES_REG.includes(reg)) return { tipo: 'fora', texto: 'FORA DE ROTA: ' + reg };
   if (!sel.length) return null;
   if (!reg) return { tipo: 'semlista', texto: 'REGIÃO DESCONHECIDA (CEP ' + cep.slice(0,5) + '-' + cep.slice(5) + ')' };
   return sel.includes(reg) ? { tipo: 'dentro', texto: reg } : { tipo: 'fora', texto: 'FORA DE ROTA: ' + reg };
@@ -382,8 +393,12 @@ function checarRegiao(codigo) {
   try { salvas = JSON.parse(localStorage.getItem('regDia')) || []; } catch (e) {}
   document.getElementById('regioes').insertAdjacentHTML('beforeend', NOMES_REG.map(n =>
     '<label style="display:inline-block;margin:6px 14px 0 0;font-size:18px"><input type="checkbox" value="' + n + '"' +
-    (salvas.includes(n) ? ' checked' : '') + '> ' + n + '</label>').join(''));
+    (salvas.includes(n) ? ' checked' : '') + '> ' + n + '</label>').join('') +
+    '<details class="lista" style="margin-top:10px"><summary id="outrasReg" style="font-size:15px;color:var(--suave)"></summary><div style="columns:2;column-gap:10px;margin-top:6px">' +
+    REGIOES_DF.map(n => '<label style="display:block;break-inside:avoid;padding:6px 0;font-size:15px"><input type="checkbox" value="' + n + '"' + (salvas.includes(n) ? ' checked' : '') + '> ' + n + '</label>').join('') + '</div></details>');
+  mostrarOutras();
   document.getElementById('regioes').onchange = () => {
+    mostrarOutras();
     localStorage.setItem('regDia', JSON.stringify(regioesDoDia()));
     desenhar();
   };
@@ -499,7 +514,7 @@ const resolvida = k => entregues.includes(k) || !!naoEnt[k];
 try { ordem = JSON.parse(localStorage.getItem('ordem')) || []; entregues = JSON.parse(localStorage.getItem('entregues')) || []; } catch (e) {}
 const salvarRota = () => { localStorage.setItem('naoEnt', JSON.stringify(naoEnt)); localStorage.setItem('ordem', JSON.stringify(ordem)); localStorage.setItem('entregues', JSON.stringify(entregues)); };
 // Tudo no MESMO LUGAR vira uma parada só, mesmo que seja para pessoas/casas diferentes:
-// mesmo endereço, ou mesmo ponto no mapa, ou até 10 m de distância. Mostra todos os pacotes de uma vez.
+// mesmo endereço (a menos de 1 km: "Quadra 5 Conjunto A" existe em várias cidades), ou mesmo ponto no mapa, ou até 10 m de distância. Mostra todos os pacotes de uma vez.
 const temValor = v => v !== undefined && v !== null && String(v).trim() !== '' && String(v).trim() !== '-';
 const chaveAntiga = p => p.lat.toFixed(5) + ',' + p.lon.toFixed(5) + '_' + partesEndereco(p.endereco).principal.replace(/[^0-9A-Za-z]/g, '');
 let cacheParadas = null, cacheRota = null;
@@ -510,7 +525,7 @@ function paradas() {
   const raiz = i => pai[i] === i ? i : (pai[i] = raiz(pai[i]));
   for (let i = 0; i < itens.length; i++) for (let j = i + 1; j < itens.length; j++) {
     const a = itens[i], b = itens[j];
-    if ((a.end && a.end === b.end) || km(a.p, b.p) <= 0.010) pai[raiz(i)] = raiz(j);
+    if ((a.end && a.end === b.end && km(a.p, b.p) < 1) || km(a.p, b.p) <= 0.010) pai[raiz(i)] = raiz(j);
   }
   const grupos = {};
   itens.forEach((it, i) => (grupos[raiz(i)] ||= []).push(it));
@@ -706,6 +721,7 @@ function comecarRota() {
 }
 function aba(n) {
   localStorage.setItem('abaAtual', n);
+  if (n === 'Bipar') $('toast').style.display = 'none'; // lá o aviso já aparece em cima
   ['Bipar', 'Rota', 'Bag'].forEach(x => { $('aba' + x).classList.toggle('on', x === n); $('tab' + x).classList.toggle('on', x === n); });
   if (n === 'Rota') { desenharRota(); setTimeout(() => { try { desenharMapa(); mapa && mapa.invalidateSize(); if (mapa) desenharMapa(); } catch (e) { $('mapaResumo').textContent = 'Sem mapa (internet). A lista funciona.'; } }, 60); }
   if (n !== 'Bipar' && !modoOrganizar && typeof leitor !== 'undefined' && leitor) $('fechar').onclick();
@@ -1002,15 +1018,24 @@ $('arquivo').onchange = async e => {
     if (radarLigado) enviarRadar(); // troca na hora a lista velha pela nova
     Object.values(nova).forEach(p => { if (p.cep.length === 8 && p.lat !== null) memoria[p.cep] = { bairro: bairro(p), lat: p.lat, lon: p.lon }; });
     localStorage.setItem('memoria', JSON.stringify(memoria));
+    // rota quase toda em outra região (ex.: Lago Sul): marca a região sozinho, para não dar "fora de rota" em tudo
+    const conta = {}; let comCep = 0;
+    Object.values(nova).forEach(p => { if (p.cep.length === 8) { comCep++; if (!/^716[89]/.test(p.cep)) { const r = regiaoDF(p.cep); conta[r] = (conta[r] || 0) + 1; } } });
+    const [principal, qtd] = Object.entries(conta).sort((a, b) => b[1] - a[1])[0] || [];
+    let marcou = '';
+    if (qtd > comCep / 2 && REGIOES_DF.includes(principal) && !regioesDoDia().includes(principal)) {
+      [...document.querySelectorAll('#regioes input')].forEach(i => { if (i.value === principal) i.checked = true; });
+      localStorage.setItem('regDia', JSON.stringify(regioesDoDia())); mostrarOutras(); marcou = 'Marquei a região ' + principal + ' · ';
+    }
     const sel = regioesDoDia();
-    if (sel.length === 1) {
+    if (sel.length === 1 && NOMES_REG.includes(sel[0])) {
       Object.values(nova).forEach(p => { if (p.cep.length === 8 && !regiaoDe(p.cep)) memReg[p.cep] = sel[0]; });
       localStorage.setItem('memReg', JSON.stringify(memReg));
     }
     salvar(); desenhar();
     const fora = bipados.filter(c => situacao(c).tipo === 'fora').length;
     const falta = Object.keys(rota).filter(c => !bipados.includes(c)).length;
-    const msg = (jaFeitas ? jaFeitas + ' paradas já entregues antes · ' : '') + fora + ' fora de rota · ' + falta + ' faltando bipar';
+    const msg = marcou + (jaFeitas ? jaFeitas + ' paradas já entregues antes · ' : '') + fora + ' fora de rota · ' + falta + ' faltando bipar';
     avisar(fora || falta ? 'fora' : 'dentro', msg);
     // Já abre o mapa com a rota montada; o resumo da conferência continua no aviso
     await abrirMapa(true);
