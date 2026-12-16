@@ -1,5 +1,5 @@
 // Guarda o app e as bibliotecas no celular para abrir sem internet
-const CACHE = 'bipar-v5';
+const CACHE = 'bipar-v6';
 const ARQUIVOS = [
   './', './index.html', './manifest.json', './ruas.js', './rotas.js', './icone-192.png', './icone-512.png',
   'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js',
