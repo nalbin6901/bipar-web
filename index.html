@@ -175,6 +175,7 @@
   <div class="titulo">📄 Planilha da rota <small>chega no final, depois de bipar</small></div>
   <input type="file" id="arquivo" accept=".xlsx,.xls,.csv" class="full">
   <div id="info" class="dica"></div>
+  <button id="remover" class="full leve" style="display:none" onclick="removerPlanilha()">🗑 Remover planilha</button>
   <details class="lista" style="margin-top:8px"><summary style="font-size:15px;color:var(--suave)">📋 Ver conferência da planilha</summary><div id="rotaResumo" style="margin-top:8px"></div></details>
 </div>
 
@@ -208,6 +209,7 @@
     <div class="dica" style="margin:-4px 0 8px">Quer fazer outra antes? Toque nela e em "⭐ Fazer esta agora".</div>
     <ul id="paradas"></ul>
     <button id="encerrar" class="full leve" onclick="encerrarRota()">🏁 Encerrar esta rota</button>
+    <button id="remover2" class="full leve" onclick="removerPlanilha()">🗑 Remover planilha</button>
     <details>
       <summary>Ajustes da rota</summary>
       <div class="dica">Abrir o caminho no:</div>
@@ -485,6 +487,7 @@ function desenhar() {
     Object.entries(bairros).sort((a,b) => b[1]-a[1]).map(([b, n]) => esc(b) + ': <b>' + n + '</b>').join('<br>') +
     '<ul>' + longe.map(c => '<li class="fora"><b>' + situacao(c).texto + '</b><br>' + descricao(c) + '</li>').join('') + '</ul>';
   $('info').textContent = Object.keys(rota).length ? Object.keys(rota).length + ' pacotes na planilha' : '';
+  ['remover', 'remover2'].forEach(x => $(x).style.display = todos.length ? '' : 'none');
 }
 
 let audio;
@@ -675,8 +678,12 @@ function escolher(k) {
 }
 // Apaga a rota e desliga o radar (senão ele continuaria apitando a lista velha)
 async function limparTudo() {
-  bipados = []; rota = {}; ceps = {}; pendente = null; localStorage.removeItem('ceps'); ultimo = ''; $('arquivo').value = '';
-  novaRota(); inicio = null; salvarRota(); salvar(); desenhar(); desenharRota(); desenharOrg(); if (mapa) desenharMapa();
+  bipados = []; ceps = {}; pendente = null; localStorage.removeItem('ceps'); ultimo = '';
+  await tirarPlanilha();
+}
+async function tirarPlanilha() {
+  if (modoOrganizar) $('btOrganizar').onclick();
+  rota = {}; $('arquivo').value = ''; novaRota(); inicio = null; salvarRota(); salvar(); desenhar(); desenharRota(); desenharOrg(); if (mapa) desenharMapa();
   vigiarGps(); await desligarRadar();
 }
 function novaRota() {
@@ -687,6 +694,12 @@ async function encerrarRota() {
   const faltam = Object.keys(paradas()).filter(k => !resolvida(k)).length;
   if (!confirm((faltam ? 'Ainda faltam ' + faltam + ' paradas. ' : '') + 'Encerrar esta rota? Apaga a rota, a lista de não entregues e a contagem, e desliga o radar.')) return;
   await limparTudo(); avisar('dentro', 'Rota encerrada. Pode carregar a próxima planilha.');
+}
+// Tira só a planilha (carregou a errada, por exemplo). O que foi bipado, os pinos corrigidos e os já entregues continuam
+async function removerPlanilha() {
+  const n = Object.keys(rota).length; if (!n) return;
+  if (!confirm('Remover a planilha (' + n + ' pacotes)? A rota sai do mapa e o radar desliga. Os pacotes que você já bipou continuam na contagem.')) return;
+  await tirarPlanilha(); avisar('dentro', 'Planilha removida. Pode carregar outra.');
 }
 async function montarRota(gps) {
   const g = paradas();
