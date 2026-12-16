@@ -79,6 +79,8 @@
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="ruas.js"></script>
+<script src="rotas.js"></script>
 <style>
   body{padding-bottom:76px}
   .aba{display:none}.aba.on{display:block}
@@ -109,6 +111,7 @@
   #abas button{flex:1;border:0;border-radius:0;background:none;font-size:13px;font-weight:700;color:var(--suave);padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:2px}
   #abas button span{font-size:22px;filter:grayscale(1);opacity:.6}
   #abas button.on{color:var(--laranja)}#abas button.on span{filter:none;opacity:1}
+  #toast{position:fixed;left:12px;right:12px;bottom:78px;z-index:850;display:none;background:#3b3f47;color:#fff;font-weight:800;font-size:17px;text-align:center;padding:14px;border-radius:14px;box-shadow:0 6px 18px rgba(0,0,0,.3)}
   .pino.prox{background:var(--laranja);transform:scale(1.35);z-index:1000}
   .pino{background:#2f6fde;color:#fff;border:2px solid #fff;border-radius:50%;font:700 13px system-ui;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.5)}
   .pino.ok{background:#9e9e9e}.pino.nao{background:#b3261e}
@@ -181,7 +184,9 @@
       <button id="btGuiaOk" class="full">Já fiz, fechar</button>
     </div>
     <div class="subtit">Próximas paradas</div>
+    <div class="dica" style="margin:-4px 0 8px">Quer fazer outra antes? Toque nela e em "⭐ Fazer esta agora".</div>
     <ul id="paradas"></ul>
+    <button id="encerrar" class="full leve" onclick="encerrarRota()">🏁 Encerrar esta rota</button>
     <details>
       <summary>Ajustes da rota</summary>
       <div class="dica">Abrir o caminho no:</div>
@@ -219,6 +224,7 @@
 
 </div>
 
+<div id="toast" onclick="this.style.display='none'"></div>
 <nav id="abas">
   <button id="tabBipar" class="on" onclick="aba('Bipar')"><span>📷</span>Bipar</button>
   <button id="tabRota" onclick="aba('Rota')"><span>🗺️</span>Rota</button>
@@ -458,6 +464,11 @@ function tocar(tipo) {
 function avisar(tipo, texto) {
   $('aviso').className = tipo;
   $('aviso').textContent = texto;
+  // nas abas Rota e Bag o quadro de aviso não aparece: mostra embaixo por alguns segundos
+  clearTimeout(avisar.t);
+  const fora = !$('abaBipar').classList.contains('on');
+  $('toast').className = tipo; $('toast').textContent = texto; $('toast').style.display = fora ? 'block' : 'none';
+  avisar.t = setTimeout(() => { $('toast').style.display = 'none'; }, tipo === 'dentro' || !tipo ? 2500 : 7000);
 }
 
 // Só aceita código de rastreio da Shopee (BR + 13 caracteres); ignora os outros códigos da etiqueta
@@ -558,7 +569,12 @@ function etiqueta(p) {
   const ord = p.ordens.length ? 'Ordem ' + [...p.ordens].sort((a, b) => a - b).join(', ') : '';
   return [par, ord].filter(Boolean).join(' · ');
 }
+// Ordem pela distância de rua (rotas.js); se falhar, cai no cálculo em linha reta
 function ordenar(pts, ini) {
+  try { const o = Rotas.ordenar(pts, ini, 1500); if (o.length === pts.length) return o; } catch (e) {}
+  return ordenarReta(pts, ini);
+}
+function ordenarReta(pts, ini) {
   const n = pts.length;
   if (!n) return [];
   const D = pts.map(a => pts.map(b => km(a, b)));
@@ -582,18 +598,67 @@ function ordenar(pts, ini) {
   }
   return o.map(i => pts[i]);
 }
-async function montarRota() {
-  if (organizados.length && ordem.length && !confirm('Você já organizou a bag com a ordem atual. Refazer a rota muda os números. Continuar?')) return;
+// Número da parada. Depois que a bag foi organizada o número fica fixo, porque já está escrito no pacote
+let numFixos = null;
+try { numFixos = JSON.parse(localStorage.getItem('numFixos')); } catch (e) {}
+function numero(k) { const g = paradas(); return (numFixos && numFixos[k]) || ordem.filter(x => g[x]).indexOf(k) + 1; }
+function fixarNumeros() {
+  if (numFixos) return;
+  const g = paradas(), n = {}; ordem.filter(k => g[k]).forEach((k, i) => n[k] = i + 1);
+  numFixos = n; localStorage.setItem('numFixos', JSON.stringify(n));
+}
+const resolvidasEmOrdem = () => { const g = paradas(); return [...new Set([...ordem, ...Object.keys(g)])].filter(k => g[k] && resolvida(k)); };
+const pegarGps = () => new Promise(r => navigator.geolocation ? navigator.geolocation.getCurrentPosition(
+  p => r({ lat: p.coords.latitude, lon: p.coords.longitude }), () => r(null), { enableHighAccuracy: true, timeout: 10000 }) : r(null));
+// Pacotes já entregues: se a planilha nova trouxer um deles de novo, ele não volta a apitar
+let entreguesCod = {};
+try { entreguesCod = JSON.parse(localStorage.getItem('entreguesCod')) || {}; } catch (e) {}
+function anotarEntregue(k, sim) {
+  const p = paradas()[k]; if (!p) return;
+  p.codigos.forEach(c => { if (sim) entreguesCod[c] = Date.now(); else delete entreguesCod[c]; });
+  Object.keys(entreguesCod).forEach(c => { if (Date.now() - entreguesCod[c] > 15 * 864e5) delete entreguesCod[c]; });
+  localStorage.setItem('entreguesCod', JSON.stringify(entreguesCod));
+}
+// O entregador escolhe a próxima; o resto é reordenado a partir dela
+function escolher(k) {
+  const g = paradas(); if (!g[k] || resolvida(k)) return;
+  const resto = Object.values(g).filter(p => p.k !== k && !resolvida(p.k));
+  ordem = [...resolvidasEmOrdem(), k, ...ordenar(resto, g[k]).map(p => p.k)];
+  expandida = null; escolhendo = null;
+  const ligar = !rotaIniciada; rotaIniciada = true; localStorage.setItem('rotaIniciada', '1');
+  salvarRota(); desenharRota(); desenharOrg(); if (mapa) { mapa.closePopup(); desenharMapa(); }
+  $('folha').scrollTop = 0;
+  avisar('dentro', 'Próxima: ' + g[k].titulo);
+  if (radarLigado) enviarRadar(); else if (ligar && Radar) $('radar').onclick();
+}
+// Apaga a rota e desliga o radar (senão ele continuaria apitando a lista velha)
+async function limparTudo() {
+  bipados = []; rota = {}; ceps = {}; pendente = null; localStorage.removeItem('ceps'); ultimo = ''; $('arquivo').value = '';
+  novaRota(); inicio = null; salvarRota(); salvar(); desenhar(); desenharRota(); desenharOrg(); if (mapa) desenharMapa();
+  await desligarRadar();
+}
+function novaRota() {
+  ordem = []; entregues = []; naoEnt = {}; organizados = []; numFixos = null; rotaIniciada = false; expandida = null; escolhendo = null;
+  ['rotaIniciada', 'numFixos', 'dataRota'].forEach(x => localStorage.removeItem(x)); localStorage.setItem('organizados', '[]');
+}
+async function encerrarRota() {
+  const faltam = Object.keys(paradas()).filter(k => !resolvida(k)).length;
+  if (!confirm((faltam ? 'Ainda faltam ' + faltam + ' paradas. ' : '') + 'Encerrar esta rota? Apaga a rota, a lista de não entregues e a contagem, e desliga o radar.')) return;
+  await limparTudo(); avisar('dentro', 'Rota encerrada. Pode carregar a próxima planilha.');
+}
+async function montarRota(gps) {
   const g = paradas();
   const faltam = Object.values(g).filter(p => !resolvida(p.k));
   if (!faltam.length) return avisar('semlista', Object.keys(g).length ? 'Tudo entregue!' : 'Carregue a planilha da rota primeiro');
   avisar('', 'Pegando sua localização...');
-  const aqui = await new Promise(r => navigator.geolocation ? navigator.geolocation.getCurrentPosition(
-    p => r({ lat: p.coords.latitude, lon: p.coords.longitude }), () => r(null), { enableHighAccuracy: true, timeout: 10000 }) : r(null));
-  ordem = ordenar(faltam, aqui).map(p => p.k);
+  const daRota = rota, aqui = gps && gps.lat ? gps : await pegarGps();
+  if (rota !== daRota) return; // trocou a planilha enquanto esperava o GPS
+  const abertas = faltam.filter(p => !resolvida(p.k));
+  ordem = [...resolvidasEmOrdem(), ...ordenar(abertas, aqui).map(p => p.k)];
   inicio = aqui;
-  salvarRota(); desenharRota();
-  avisar('dentro', 'Rota montada: ' + ordem.length + ' paradas' + (aqui ? '' : ' (sem GPS: começa pela ponta)'));
+  salvarRota(); desenharRota(); desenharOrg(); if (mapa) desenharMapa();
+  if (radarLigado) enviarRadar();
+  avisar('dentro', 'Rota montada: ' + abertas.length + ' paradas' + (aqui ? '' : ' (sem GPS: começa pela ponta)'));
 }
 // "Quadra 305 Conjunto 12, 28, Casa portão marrom" -> principal "Q 305 · Cj 12 · Casa 28", resto "Casa portão marrom"
 function partesEndereco(e) {
@@ -624,6 +689,7 @@ function verRua(k) {
 }
 function entregar(k) {
   if (entregues.includes(k)) entregues = entregues.filter(x => x !== k); else { entregues.push(k); delete naoEnt[k]; }
+  anotarEntregue(k, entregues.includes(k));
   salvarRota(); desenharRota(); if (mapa) desenharMapa();
   if (radarLigado) enviarRadar(); // entregue sai do radar
 }
@@ -634,6 +700,9 @@ function expandir(k) { expandida = k; desenharRota(); }
 function comecarRota() {
   rotaIniciada = true; localStorage.setItem('rotaIniciada', '1'); desenharRota(); if (mapa) desenharMapa();
   if (window.Capacitor?.Plugins?.Radar && !radarLigado) $('radar').onclick();
+  // a planilha costuma ser carregada em outro lugar (base, casa): refaz a ordem de onde a rota começou
+  const antes = ordem;
+  if (!numFixos) pegarGps().then(a => { if (a && ordem === antes && !ordem.some(resolvida) && (!inicio || km(a, inicio) > 0.3)) montarRota(a); });
 }
 function aba(n) {
   localStorage.setItem('abaAtual', n);
@@ -644,12 +713,12 @@ function aba(n) {
 }
 function naoEntregar(k) { escolhendo = escolhendo === k ? null : k; desenharRota(); }
 function marcarNao(k, i) {
-  naoEnt[k] = MOTIVOS[i]; entregues = entregues.filter(x => x !== k); escolhendo = null;
+  naoEnt[k] = MOTIVOS[i]; entregues = entregues.filter(x => x !== k); escolhendo = null; anotarEntregue(k, false);
   salvarRota(); desenharRota(); if (mapa) desenharMapa();
   if (radarLigado) enviarRadar();
 }
 function voltarParaRota(k) {
-  delete naoEnt[k]; entregues = entregues.filter(x => x !== k);
+  delete naoEnt[k]; entregues = entregues.filter(x => x !== k); anotarEntregue(k, false);
   salvarRota(); desenharRota(); if (mapa) desenharMapa();
   if (radarLigado) enviarRadar();
 }
@@ -661,14 +730,16 @@ function desenharRota() {
   $('rotaInfo').innerHTML = lista.length ? ('<b>' + feitas.length + '</b> entregues · <b style="color:#b3261e">' + nao.length + '</b> não entregues · <b>' + abertas.length + '</b> faltam') : '';
   $('progresso').style.width = lista.length ? (100 * (lista.length - abertas.length) / lista.length) + '%' : '0';
   const prox = rotaIniciada ? abertas[0] : null;
-  $('proxima').innerHTML = cartao();
+  const quando = Number(localStorage.getItem('dataRota')), velha = lista.length && quando && new Date(quando).toDateString() !== new Date().toDateString();
+  $('proxima').innerHTML = (velha ? '<div class="card" style="border-color:var(--ambar);background:#fff6e8;margin-bottom:10px"><b>⚠️ Esta rota é do dia ' + new Date(quando).toLocaleDateString('pt-BR').slice(0, 5) + '.</b><br>O radar ainda apita o que ficou em aberto nela.<button class="full" onclick="encerrarRota()">🏁 Encerrar rota antiga</button></div>' : '') + cartao();
+  $('encerrar').style.display = lista.length ? '' : 'none';
   function cartao() {
     if (!lista.length) return '<div class="card" style="text-align:center"><b style="font-size:19px">Nenhuma rota ainda</b><button class="full prim" style="font-size:20px;padding:16px" onclick="$(\'arquivo\').click()">📄 Carregar planilha da rota</button><div class="dica">Não precisa bipar antes: é só carregar a planilha da Shopee.</div></div>';
     if (!rotaIniciada) return '<div class="card" style="text-align:center"><div class="rot">ROTA PRONTA</div><div style="font-size:20px;font-weight:900;margin:6px 0">' + abertas.length + ' paradas · ' + abertas.reduce((s, k) => s + g[k].codigos.length, 0) + ' pacotes</div>' +
       '<button class="full prim" style="font-size:22px;padding:16px" onclick="comecarRota()">▶ Começar rota</button></div>';
-    if (!prox) return '<div class="card" style="text-align:center;border-color:var(--verde);background:#f1faf4"><div style="font-size:40px">🎉</div><b style="font-size:20px">Rota terminada!</b>' + (nao.length ? '<br>' + pacNao + ' pacote(s) voltam para a base.' : '') + '</div>';
+    if (!prox) return '<div class="card" style="text-align:center;border-color:var(--verde);background:#f1faf4"><div style="font-size:40px">🎉</div><b style="font-size:20px">Rota terminada!</b>' + (nao.length ? '<br>' + pacNao + ' pacote(s) voltam para a base.' : '') + '<button class="full prim" onclick="encerrarRota()">🏁 Encerrar rota</button></div>';
     const p = g[prox];
-    return '<div class="card"><div class="rot">PRÓXIMA PARADA</div><div style="margin-top:6px"><span class="num">' + (lista.indexOf(prox) + 1) + '</span><span class="end">' + esc(p.titulo) + '</span></div>' +
+    return '<div class="card"><div class="rot">PRÓXIMA PARADA</div><div style="margin-top:6px"><span class="num">' + numero(prox) + '</span><span class="end">' + esc(p.titulo) + '</span></div>' +
       (complementos(p) ? '<div style="color:#555;margin-top:4px">' + esc(complementos(p)) + '</div>' : '') + blocoPacotes(p) +
       '<button class="nav" onclick="irPara(\'' + prox + '\')">➤ Navegar</button>' +
       '<button class="full leve" onclick="verRua(\'' + prox + '\')">👁 Ver foto da rua</button>' +
@@ -682,31 +753,33 @@ function desenharRota() {
   function item(k) {
     const p = g[k], ok = entregues.includes(k), mot = naoEnt[k];
     const fim = ok || mot;
-    if (expandida !== k) return '<li class="comp ' + (ok ? 'dentro' : mot ? 'fora' : '') + '" style="' + (fim ? 'opacity:.6' : '') + '" onclick="expandir(\'' + k + '\')"><span class="bola">' + (lista.indexOf(k) + 1) + '</span><div style="flex:1"><b>' + esc(p.titulo) + '</b>' +
+    if (expandida !== k) return '<li class="comp ' + (ok ? 'dentro' : mot ? 'fora' : '') + '" style="' + (fim ? 'opacity:.6' : '') + '" onclick="expandir(\'' + k + '\')"><span class="bola">' + numero(k) + '</span><div style="flex:1"><b>' + esc(p.titulo) + '</b>' +
       '<div class="dica" style="margin:0">' + (p.codigos.length > 1 ? '<b style="color:var(--laranja)">' + p.codigos.length + ' pacotes</b> · ' : '') + (mot ? 'Motivo: ' + esc(mot) : esc(complementos(p) || '')) + '</div></div><span style="color:#bbb">›</span></li>';
     const botoes = fim
       ? '<br>' + (mot ? '<b style="color:#b3261e">Motivo: ' + esc(mot) + '</b><br>' : '') +
         '<button onclick="voltarParaRota(\'' + k + '\')" style="margin-top:6px;width:98%">Desfazer (volta para a rota)</button>'
-      : '<br><button onclick="irPara(\'' + k + '\')" style="margin-top:6px;width:48%">Ir</button> ' +
+      : '<br><button onclick="escolher(\'' + k + '\')" style="margin-top:8px;width:98%;background:var(--laranja);border-color:var(--laranja);color:#fff;font-weight:800">⭐ Fazer esta agora</button>' +
+        '<br><button onclick="irPara(\'' + k + '\')" style="margin-top:6px;width:48%">Ir</button> ' +
         '<button onclick="verRua(\'' + k + '\')" style="margin-top:6px;width:48%">Ver rua</button>' +
         '<br><button onclick="entregar(\'' + k + '\')" style="margin-top:6px;width:48%;background:#137333;color:#fff;font-weight:700">Entregue</button> ' +
         '<button onclick="naoEntregar(\'' + k + '\')" style="margin-top:6px;width:48%;background:#b3261e;color:#fff;font-weight:700">Não entregue</button>' +
         (escolhendo === k ? '<div style="margin-top:6px">Motivo:' + MOTIVOS.map((m, i) => '<button onclick="marcarNao(\'' + k + '\',' + i + ')" style="display:block;width:98%;margin-top:4px;font-size:16px">' + m + '</button>').join('') + '</div>' : '');
-    return '<li class="' + (ok ? 'dentro' : mot ? 'fora' : '') + '" style="' + (fim ? 'opacity:.8' : '') + '"><div onclick="expandir(null)" style="float:right;color:#999;font-size:20px;padding:0 4px">✕</div><b style="font-size:20px">' + (lista.indexOf(k) + 1) + '</b> — <b style="font-size:20px">' + esc(p.titulo) + '</b>' +
+    return '<li class="' + (ok ? 'dentro' : mot ? 'fora' : '') + '" style="' + (fim ? 'opacity:.8' : '') + '"><div onclick="expandir(null)" style="float:right;color:#999;font-size:20px;padding:0 4px">✕</div><b style="font-size:20px">' + numero(k) + '</b> — <b style="font-size:20px">' + esc(p.titulo) + '</b>' +
       (complementos(p) ? '<br><span style="color:#555">' + esc(complementos(p)) + '</span>' : '') +
       blocoPacotes(p) +
       botoes + '</li>';
   }
 }
-$('montar').onclick = montarRota;
+$('montar').onclick = () => montarRota();
 
 // ===== Organizar a bag: bipa o pacote e o app diz o número na rota e se vai embaixo, no meio ou em cima =====
 let modoOrganizar = false, organizados = [];
 try { organizados = JSON.parse(localStorage.getItem('organizados')) || []; } catch (e) {}
+if (organizados.length) fixarNumeros();
 function posicaoNaRota(codigo) {
   const g = paradas(), lista = ordem.filter(k => g[k]);
   const i = lista.findIndex(k => g[k].codigos.includes(codigo));
-  return i < 0 ? null : { n: i + 1, total: lista.length, p: g[lista[i]] };
+  return i < 0 ? null : { n: numero(lista[i]), total: lista.length, p: g[lista[i]] };
 }
 function organizar(codigo) {
   if (!ordem.length) return avisar('semlista', 'Monte a rota primeiro (carregue a planilha)');
@@ -725,7 +798,7 @@ function organizar(codigo) {
   $('orgDe').textContent = 'de ' + r.total + ' paradas';
   $('orgEnd').textContent = r.p.titulo;
   const ja = organizados.includes(codigo);
-  if (!ja) { organizados.push(codigo); localStorage.setItem('organizados', JSON.stringify(organizados)); }
+  if (!ja) { fixarNumeros(); organizados.push(codigo); localStorage.setItem('organizados', JSON.stringify(organizados)); }
   const daParada = r.p.codigos.filter(c => organizados.includes(c)).length;
   $('orgExtra').textContent = (r.p.codigos.length > 1 ? 'Pacote ' + daParada + ' de ' + r.p.codigos.length + ' desta parada · ' : '') + (ja ? 'já tinha sido organizado' : 'escreva "' + r.n + '" no pacote');
   tocar(ja ? 'repetido' : 'dentro');
@@ -737,7 +810,7 @@ function desenharOrg() {
   const total = lista.reduce((s, k) => s + g[k].codigos.length, 0);
   const feitos = lista.reduce((s, k) => s + g[k].codigos.filter(c => organizados.includes(c)).length, 0);
   $('orgInfo').textContent = lista.length ? feitos + ' de ' + total + ' pacotes organizados' + (feitos === total && total ? ' ✅ tudo pronto!' : '') : '';
-  $('orgLista').innerHTML = lista.map((k, i) => ({ k, n: i + 1 })).reverse().map(({ k, n }) => {
+  $('orgLista').innerHTML = lista.map(k => ({ k, n: numero(k) })).sort((a, b) => b.n - a.n).map(({ k, n }) => {
     const p = g[k], ok = p.codigos.filter(c => organizados.includes(c)).length;
     return '<li class="' + (ok === p.codigos.length ? 'dentro' : '') + '"><b>Nº ' + n + '</b> — ' + esc(p.titulo) +
       (p.codigos.length > 1 ? ' <b>(' + p.codigos.length + ' pacotes)</b>' : '') + ' · ' + ok + '/' + p.codigos.length + '</li>';
@@ -778,10 +851,11 @@ function desenharMapa() {
   if (linha.length > 1) L.polyline(linha, { color: '#2f6fde', weight: 5, opacity: .8 }).addTo(camada);
   const prox = rotaIniciada ? abertas[0] : null;
   lista.forEach(k => {
-    const p = g[k], n = lista.indexOf(k) + 1, ok = entregues.includes(k), nao = !!naoEnt[k];
+    const p = g[k], n = numero(k), ok = entregues.includes(k), nao = !!naoEnt[k];
     const tam = n > 99 ? 32 : 26;
     L.marker([p.lat, p.lon], { zIndexOffset: k === prox ? 1000 : 0, icon: L.divIcon({ className: '', html: '<div class="pino' + (ok ? ' ok' : nao ? ' nao' : k === prox ? ' prox' : '') + '" style="width:' + tam + 'px;height:' + tam + 'px">' + n + '</div>', iconSize: [tam, tam], iconAnchor: [tam / 2, tam / 2] }) })
-      .bindPopup('<b>' + n + ' — ' + esc(p.titulo) + '</b><br>' + (p.codigos.length > 1 ? '<b>' + p.codigos.length + ' PACOTES</b><br>' : '') + listaPacotes(p).map(esc).join('<br>'))
+      .bindPopup('<b>' + n + ' — ' + esc(p.titulo) + '</b><br>' + (p.codigos.length > 1 ? '<b>' + p.codigos.length + ' PACOTES</b><br>' : '') + listaPacotes(p).map(esc).join('<br>') +
+        (ok || nao || k === prox ? '' : '<br><button onclick="escolher(\'' + k + '\')" style="margin-top:8px;padding:9px 12px;font-size:15px;background:var(--laranja);border:0;color:#fff;font-weight:800">⭐ Fazer esta agora</button>'))
       .addTo(camada);
   });
   if (inicio) L.marker([inicio.lat, inicio.lon], { icon: L.divIcon({ className: '', html: '<div class="pino voce" style="width:22px;height:22px">●</div>', iconSize: [22, 22], iconAnchor: [11, 11] }) }).bindPopup('Você').addTo(camada);
@@ -802,15 +876,23 @@ async function abrirMapa(refazer) {
 const Radar = window.Capacitor?.Plugins?.Radar;
 let radarLigado = false;
 function paradasRadar() {
-  const numeros = {}; ordem.forEach((k, i) => numeros[k] = i + 1);
   return Object.values(paradas()).filter(p => !resolvida(p.k)).map(p => ({
     k: p.k, lat: p.lat, lon: p.lon,
-    texto: (numeros[p.k] ? 'Nº ' + numeros[p.k] + '  ·  ' : '') + (p.codigos.length > 1 ? p.codigos.length + ' PACOTES AQUI\n' + listaPacotes(p).join('\n').toUpperCase() : (etiqueta(p) ? etiqueta(p).toUpperCase() : '')) + '\n' + p.titulo + (complementos(p) ? '\n' + complementos(p) : '')
+    texto: (numero(p.k) ? 'Nº ' + numero(p.k) + '  ·  ' : '') + (p.codigos.length > 1 ? p.codigos.length + ' PACOTES AQUI\n' + listaPacotes(p).join('\n').toUpperCase() : (etiqueta(p) ? etiqueta(p).toUpperCase() : '')) + '\n' + p.titulo + (complementos(p) ? '\n' + complementos(p) : '')
   }));
+}
+async function desligarRadar() {
+  localStorage.removeItem('radarQuer'); radarLigado = false; botaoRadar();
+  if (Radar) try { await Radar.parar(); } catch (e) {}
 }
 async function enviarRadar() {
   const lista = paradasRadar();
-  if (!lista.length) { avisar('semlista', 'Carregue a planilha da rota primeiro'); return false; }
+  if (!lista.length) {
+    // nada em aberto: desliga, senão o radar continua apitando a lista antiga
+    if (radarLigado) { await desligarRadar(); avisar('dentro', 'Nenhuma entrega em aberto: radar desligado'); }
+    else avisar('semlista', 'Nenhuma entrega em aberto. Carregue a planilha da rota.');
+    return false;
+  }
   try {
     await Radar.iniciar({ paradas: lista, raio: Number($('raio').value) || 25 });
     return true;
@@ -854,7 +936,7 @@ $('btGuiaOk').onclick = () => { localStorage.setItem('guiaOk', '1'); $('guiaBate
 $('radar').onclick = async () => {
   try {
     if (!Radar) return avisar('semlista', 'O radar só funciona no app instalado (APK)');
-    if (radarLigado) { localStorage.removeItem('radarQuer'); try { await Radar.parar(); } catch (e) {} radarLigado = false; botaoRadar(); return avisar('', 'Radar desligado'); }
+    if (radarLigado) { await desligarRadar(); return avisar('', 'Radar desligado'); }
     if (await enviarRadar()) {
       // confere se ligou de verdade
       await new Promise(r => setTimeout(r, 800));
@@ -890,6 +972,7 @@ document.querySelectorAll('input[name=nav]').forEach(r => {
   r.onchange = () => localStorage.setItem('nav', r.value);
 });
 try { migrarChaves(); } catch (e) {}
+entregues.forEach(k => { const p = paradas()[k]; if (p && !p.codigos.every(c => entreguesCod[c])) anotarEntregue(k, true); });
 desenharRota();
 
 $('arquivo').onchange = async e => {
@@ -912,7 +995,11 @@ $('arquivo').onchange = async e => {
     }
     if (!Object.keys(nova).length) return avisar('fora', 'Não achei a coluna "SPX TN" nessa planilha');
     rota = nova;
-    ordem = []; entregues = []; naoEnt = {}; organizados = []; rotaIniciada = false; localStorage.removeItem('rotaIniciada'); localStorage.setItem('organizados', '[]'); salvarRota(); desenharRota();
+    novaRota(); localStorage.setItem('dataRota', Date.now());
+    entregues = Object.values(paradas()).filter(p => p.codigos.every(c => entreguesCod[c])).map(p => p.k);
+    const jaFeitas = entregues.length;
+    salvarRota(); desenharRota(); desenharOrg();
+    if (radarLigado) enviarRadar(); // troca na hora a lista velha pela nova
     Object.values(nova).forEach(p => { if (p.cep.length === 8 && p.lat !== null) memoria[p.cep] = { bairro: bairro(p), lat: p.lat, lon: p.lon }; });
     localStorage.setItem('memoria', JSON.stringify(memoria));
     const sel = regioesDoDia();
@@ -923,7 +1010,7 @@ $('arquivo').onchange = async e => {
     salvar(); desenhar();
     const fora = bipados.filter(c => situacao(c).tipo === 'fora').length;
     const falta = Object.keys(rota).filter(c => !bipados.includes(c)).length;
-    const msg = fora + ' fora de rota · ' + falta + ' faltando bipar';
+    const msg = (jaFeitas ? jaFeitas + ' paradas já entregues antes · ' : '') + fora + ' fora de rota · ' + falta + ' faltando bipar';
     avisar(fora || falta ? 'fora' : 'dentro', msg);
     // Já abre o mapa com a rota montada; o resumo da conferência continua no aviso
     await abrirMapa(true);
@@ -975,7 +1062,7 @@ document.addEventListener('visibilitychange', async () => {
 };
 $('desfazer').onclick = () => { delete ceps[bipados.pop()]; pendente = null; ultimo = ''; salvar(); desenhar(); avisar('', 'Último removido'); };
 $('nova').onclick = () => {
-  if (confirm('Zerar a contagem e a planilha para começar outra rota?')) { bipados = []; rota = {}; ceps = {}; pendente = null; localStorage.removeItem('ceps'); ultimo = ''; $('arquivo').value = ''; ordem = []; entregues = []; naoEnt = {}; organizados = []; rotaIniciada = false; localStorage.removeItem('rotaIniciada'); localStorage.setItem('organizados', '[]'); salvarRota(); desenharRota(); salvar(); desenhar(); avisar('', 'Contagem zerada'); }
+  if (confirm('Zerar a contagem e a planilha para começar outra rota?')) { limparTudo(); avisar('', 'Contagem zerada'); }
 };
 $('lercep').onchange = () => { pendente = null; };
 $('limite').onchange = desenhar;

@@ -1,7 +1,7 @@
 // Guarda o app e as bibliotecas no celular para abrir sem internet
-const CACHE = 'bipar-v2';
+const CACHE = 'bipar-v3';
 const ARQUIVOS = [
-  './', './index.html', './manifest.json', './icone-192.png', './icone-512.png',
+  './', './index.html', './manifest.json', './ruas.js', './rotas.js', './icone-192.png', './icone-512.png',
   'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js',
   'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js',
   'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'
