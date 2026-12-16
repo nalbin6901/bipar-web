@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bipar pacotes</title>
+<title>Rotou</title>
 <script>
 // No APK: todo dado salvo também vai na hora para a memória do Android (não se perde se o celular fechar o app)
 (() => {
@@ -120,7 +120,7 @@
 </head>
 <body>
 
-<div class="topo"><div class="logo">📦</div><h1>Bipar pacotes</h1></div>
+<div class="topo"><div class="logo">📦</div><h1>Rotou</h1></div>
 <div class="conteudo">
 <div id="abaBipar" class="aba on">
 
@@ -899,7 +899,7 @@ async function enviarRadar() {
   } catch (e) {
     const m = String(e.message || e);
     avisar('semlista', m.includes('PERMISSAO_LOCAL') ? 'Permita a localização e toque em "Ligar radar" de novo'
-      : m.includes('PERMISSAO_SOBREPOR') ? 'Ative "Sobrepor a outros apps" para o Bipar pacotes, volte e toque em "Ligar radar" de novo'
+      : m.includes('PERMISSAO_SOBREPOR') ? 'Ative "Sobrepor a outros apps" para o Rotou, volte e toque em "Ligar radar" de novo'
       : 'Radar não ligou: ' + m);
     return false;
   }
@@ -913,8 +913,8 @@ botaoRadar();
 
 // Guia da bateria: passos conforme a marca do celular
 const PASSOS = {
-  xiaomi: ['Toque no botão 1 e escolha "Permitir".', 'Toque no botão 2 → "Economia de bateria" → <b>"Sem restrições"</b>.', 'Ainda nos ajustes do app, ative <b>"Início automático"</b>.', 'Na tela de apps recentes, segure o Bipar pacotes e toque no <b>cadeado</b>.'],
-  samsung: ['Toque no botão 1 e escolha "Permitir".', 'Toque no botão 2 → "Bateria" → <b>"Sem restrições"</b>.', 'Em Ajustes → Bateria → "Limites de uso em segundo plano", tire o Bipar pacotes de "Apps em suspensão".'],
+  xiaomi: ['Toque no botão 1 e escolha "Permitir".', 'Toque no botão 2 → "Economia de bateria" → <b>"Sem restrições"</b>.', 'Ainda nos ajustes do app, ative <b>"Início automático"</b>.', 'Na tela de apps recentes, segure o Rotou e toque no <b>cadeado</b>.'],
+  samsung: ['Toque no botão 1 e escolha "Permitir".', 'Toque no botão 2 → "Bateria" → <b>"Sem restrições"</b>.', 'Em Ajustes → Bateria → "Limites de uso em segundo plano", tire o Rotou de "Apps em suspensão".'],
   motorola: ['Toque no botão 1 e escolha "Permitir".', 'Toque no botão 2 → "Bateria" → <b>"Sem restrições"</b> (ou "Não otimizar").'],
   outro: ['Toque no botão 1 e escolha "Permitir".', 'Toque no botão 2 → "Bateria" → <b>"Sem restrições"</b> (ou "Não otimizar").']
 };
