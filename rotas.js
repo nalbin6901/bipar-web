@@ -43,14 +43,14 @@
     if (!c.length) return c;
     const m = Math.min(...c.map(e => e.d)); return c.filter(e => e.d <= m + 12);
   }
-  function dijkstra(ini, alvos) {
+  function dijkstra(ini, alvos, ant) { // ant (opcional): guarda de onde veio cada nó, para desenhar o caminho
     const g = grafo(), dist = new Float64Array(g.X.length).fill(Infinity), hN = [], hD = [], falta = new Set(alvos);
     const sobe = (n, d) => { let i = hN.length; hN.push(n); hD.push(d); while (i) { const p = (i - 1) >> 1; if (hD[p] <= d) break; hN[i] = hN[p]; hD[i] = hD[p]; i = p; } hN[i] = n; hD[i] = d; };
     const tira = () => { const r = [hN[0], hD[0]], n = hN.pop(), d = hD.pop(), m = hN.length; if (m) { let i = 0; for (;;) { let f = 2 * i + 1; if (f >= m) break; if (f + 1 < m && hD[f + 1] < hD[f]) f++; if (hD[f] >= d) break; hN[i] = hN[f]; hD[i] = hD[f]; i = f; } hN[i] = n; hD[i] = d; } return r; };
     ini.forEach(([n, d]) => { if (d < dist[n]) { dist[n] = d; sobe(n, d); } });
     while (hN.length && falta.size) {
       const [u, d] = tira(); if (d > dist[u]) continue; falta.delete(u);
-      for (const [w, L] of g.viz[u]) if (d + L < dist[w]) { dist[w] = d + L; sobe(w, d + L); }
+      for (const [w, L] of g.viz[u]) if (d + L < dist[w]) { dist[w] = d + L; if (ant) ant[w] = u; sobe(w, d + L); }
     }
     return dist;
   }
@@ -80,6 +80,41 @@
         return Math.max(m, r);
       });
     });
+  }
+  // Desenho do caminho pelas ruas entre dois pontos: [[lat, lon], ...]
+  const feitos = new Map(); let gFeitos = null;
+  function caminho(a, b) {
+    const g = grafo(); if (gFeitos !== g) { feitos.clear(); gFeitos = g; }
+    const ch = [a.lat, a.lon, b.lat, b.lon].join(); let r = feitos.get(ch); if (r) return r;
+    const ea = encaixar(a), eb = encaixar(b), ll = (x, y) => [y / g.fy / 1e5, x / g.fx / 1e5];
+    const noTrecho = e => { const [u, w] = g.seg[e.s]; return ll(g.X[u] + (g.X[w] - g.X[u]) * e.t, g.Y[u] + (g.Y[w] - g.Y[u]) * e.t); };
+    let m = Infinity; r = [[a.lat, a.lon], [b.lat, b.lon]];
+    if (ea.length && eb.length) {
+      const ini = new Map(), alvos = new Set(), ant = new Int32Array(g.X.length).fill(-1);
+      const poe = (n, d, f) => { if (!ini.has(n) || ini.get(n).d > d) ini.set(n, { d, f }); };
+      ea.forEach(f => { const [u, w, L, mao] = g.seg[f.s]; poe(w, f.d + (1 - f.t) * L, f); if (!mao) poe(u, f.d + f.t * L, f); });
+      eb.forEach(e => { alvos.add(g.seg[e.s][0]); alvos.add(g.seg[e.s][1]); });
+      const dist = dijkstra([...ini].map(([n, v]) => [n, v.d]), alvos, ant);
+      let fim = -1, chega = null;
+      eb.forEach(e => {
+        const [u, w, L, mao] = g.seg[e.s];
+        ea.forEach(f => { const c = f.d + e.d + Math.abs(e.t - f.t) * L; if (f.s === e.s && (!mao || e.t >= f.t) && c < m) { m = c; fim = -1; r = [noTrecho(f), noTrecho(e)]; } });
+        if (dist[u] + e.t * L + e.d < m) { m = dist[u] + e.t * L + e.d; fim = u; chega = e; }
+        if (!mao && dist[w] + (1 - e.t) * L + e.d < m) { m = dist[w] + (1 - e.t) * L + e.d; fim = w; chega = e; }
+      });
+      if (fim >= 0) {
+        const c = [noTrecho(chega)]; let n = fim;
+        for (;;) { c.push(ll(g.X[n], g.Y[n])); if (ant[n] < 0) break; n = ant[n]; }
+        c.push(noTrecho(ini.get(n).f)); r = c.reverse();
+      }
+    }
+    if (feitos.size > 2000) feitos.clear();
+    feitos.set(ch, r); return r;
+  }
+  // Um desenho para cada trecho de pts[i] até pts[i+1]. "todos": pontos que o mapa precisa cobrir
+  function trajeto(pts, todos) {
+    try { if (self.RUAS && pts.length > 1) { preparar(todos || pts); return pts.slice(1).map((b, i) => caminho(pts[i], b)); } } catch (e) {}
+    return pts.slice(1).map((b, i) => [[pts[i].lat, pts[i].lon], [b.lat, b.lon]]);
   }
   // Menor caminho aberto começando em "ini" (ou livre, se não tiver GPS)
   function ordenarRuas(pts, ini, ms) {
@@ -128,5 +163,5 @@
     }
     return mel.map(i => pts[i]);
   }
-  self.Rotas = { ordenar: ordenarRuas, matriz };
+  self.Rotas = { ordenar: ordenarRuas, matriz, trajeto };
 })();
