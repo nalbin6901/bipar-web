@@ -669,13 +669,18 @@ function escolher(k) {
   const g = paradas(); if (!g[k] || resolvida(k)) return;
   const resto = Object.values(g).filter(p => p.k !== k && !resolvida(p.k));
   ordem = [...resolvidasEmOrdem(), k, ...ordenar(resto, g[k]).map(p => p.k)];
-  expandida = null; escolhendo = null;
+  expandida = null; escolhendo = null; renovarRota();
   const ligar = !rotaIniciada; rotaIniciada = true; localStorage.setItem('rotaIniciada', '1');
   salvarRota(); desenharRota(); desenharOrg(); if (mapa) { mapa.closePopup(); desenharMapa(); }
   $('folha').scrollTop = 0;
   avisar('dentro', 'Próxima: ' + g[k].titulo);
   if (radarLigado) enviarRadar(); else if (ligar && Radar) $('radar').onclick();
 }
+// Rota de outro dia não apita mais. O dia vira às 4h da manhã, para quem entrega até tarde. Sem data guardada (versões antigas) também conta como velha
+const viraDia = t => { const d = new Date(t - 4 * 36e5); d.setHours(28, 0, 0, 0); return d.getTime(); };
+function rotaVelha() { const q = Number(localStorage.getItem('dataRota')); return ordem.length > 0 && (!q || Date.now() >= viraDia(q)); }
+function renovarRota() { if (rotaVelha()) localStorage.setItem('dataRota', Date.now()); }
+async function continuarHoje() { renovarRota(); desenharRota(); if (Radar && !radarLigado) await $('radar').onclick(); }
 // Apaga a rota e desliga o radar (senão ele continuaria apitando a lista velha)
 async function limparTudo() {
   bipados = []; ceps = {}; pendente = null; localStorage.removeItem('ceps'); ultimo = '';
@@ -760,6 +765,7 @@ const MOTIVOS = ['Cliente ausente', 'Endereço não encontrado', 'Recusado', 'Á
 let escolhendo = null, expandida = null, rotaIniciada = localStorage.getItem('rotaIniciada') === '1';
 function expandir(k) { expandida = k; desenharRota(); }
 function comecarRota() {
+  renovarRota();
   rotaIniciada = true; localStorage.setItem('rotaIniciada', '1'); desenharRota(); if (mapa) desenharMapa();
   if (window.Capacitor?.Plugins?.Radar && !radarLigado) $('radar').onclick();
   // a planilha costuma ser carregada em outro lugar (base, casa): refaz a ordem de onde a rota começou
@@ -794,8 +800,8 @@ function desenharRota() {
   $('rotaInfo').innerHTML = lista.length ? ('<b>' + feitas.length + '</b> entregues · <b style="color:#b3261e">' + nao.length + '</b> não entregues · <b>' + abertas.length + '</b> faltam') : '';
   $('progresso').style.width = lista.length ? (100 * (lista.length - abertas.length) / lista.length) + '%' : '0';
   const prox = rotaIniciada ? abertas[0] : null;
-  const quando = Number(localStorage.getItem('dataRota')), velha = lista.length && quando && new Date(quando).toDateString() !== new Date().toDateString();
-  $('proxima').innerHTML = (velha ? '<div class="card" style="border-color:var(--ambar);background:#fff6e8;margin-bottom:10px"><b>⚠️ Esta rota é do dia ' + new Date(quando).toLocaleDateString('pt-BR').slice(0, 5) + '.</b><br>O radar ainda apita o que ficou em aberto nela.<button class="full" onclick="encerrarRota()">🏁 Encerrar rota antiga</button></div>' : '') + cartao();
+  const quando = Number(localStorage.getItem('dataRota')), velha = rotaVelha();
+  $('proxima').innerHTML = (velha ? '<div class="card" style="border-color:var(--ambar);background:#fff6e8;margin-bottom:10px"><b>⚠️ Esta rota é ' + (quando ? 'do dia ' + new Date(quando).toLocaleDateString('pt-BR').slice(0, 5) : 'de outro dia') + '.</b><br>O radar fica desligado nela, para não apitar entrega antiga.<button class="full" onclick="encerrarRota()">🏁 Encerrar rota antiga</button><button class="full leve" onclick="continuarHoje()">Ainda vou entregar: continuar hoje</button></div>' : '') + cartao();
   $('encerrar').style.display = lista.length ? '' : 'none';
   function cartao() {
     if (!lista.length) return '<div class="card" style="text-align:center"><b style="font-size:19px">Nenhuma rota ainda</b><button class="full prim" style="font-size:20px;padding:16px" onclick="$(\'arquivo\').click()">📄 Carregar planilha da rota</button><div class="dica">Não precisa bipar antes: é só carregar a planilha da Shopee.</div></div>';
@@ -1121,6 +1127,11 @@ async function desligarRadar() {
   if (Radar) try { await Radar.parar(); } catch (e) {}
 }
 async function enviarRadar() {
+  if (rotaVelha()) {
+    if (radarLigado) await desligarRadar();
+    desenharRota(); avisar('semlista', 'Esta rota é de outro dia, por isso o radar está desligado. Encerre a rota ou toque em "continuar hoje".');
+    return false;
+  }
   const lista = paradasRadar();
   if (!lista.length) {
     // nada em aberto: desliga, senão o radar continua apitando a lista antiga
@@ -1129,7 +1140,7 @@ async function enviarRadar() {
     return false;
   }
   try {
-    await Radar.iniciar({ paradas: lista, raio: Number($('raio').value) || 25 });
+    await Radar.iniciar({ paradas: lista, raio: Number($('raio').value) || 25, ate: viraDia(Number(localStorage.getItem('dataRota')) || Date.now()) });
     return true;
   } catch (e) {
     const m = String(e.message || e);
@@ -1187,11 +1198,13 @@ $('radar').onclick = async () => {
 $('raio').onchange = () => { if (radarLigado) enviarRadar(); };
 // Ao voltar para o app: se o celular desligou o radar, avisa e mostra como liberar
 async function conferirRadar() {
+  if (rotaVelha()) desenharRota(); // virou o dia com o app aberto: mostra o aviso
   if (!Radar) return;
   try {
     const st = await Radar.ligado();
     radarLigado = st.ligado; botaoRadar();
     if (radarLigado) enviarRadar();
+    else if (st.quer && rotaVelha()) { await desligarRadar(); desenharRota(); }
     else if (st.quer) {
       try { await Radar.esquecer(); } catch (e) {}
       avisar('fora', 'O CELULAR DESLIGOU O RADAR' + (st.erro ? ' (' + st.erro + ')' : '') + '. Toque em "Ligar radar" de novo e siga os passos abaixo para não acontecer mais.');
